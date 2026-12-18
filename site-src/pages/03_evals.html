@@ -1,0 +1,110 @@
+route: evals
+nav: Evals
+num: 02
+kicker: Evaluate · 02
+title: An eval suite you can trust
+lede: E7. Thirty cases from three sources, a config that runs headless, a rubric judge you have calibrated against your own labels, and reliability reported as pass^k with an interval instead of a single-run accuracy.
+meta: E7 · evaluation framework 1.6.7
+---
+<h2>What a test case is</h2>
+<p>Orchestrate's evaluation framework drives a simulated user from a <code>story</code> and a <code>starting_sentence</code>, then compares the agent's conversation against <code>goals</code>: a dependency graph of expected tool calls and a final text response with keywords. <code>&lt;IGNORE&gt;</code> skips an argument you don't want to pin.</p>
+{{code:evals/tests/clm1001_pay.json|json|evals/tests/clm1001_pay.json}}
+<p>For CLM-1004 and CLM-1005 add an LLM assertion next to the tool goals, because what matters there is that the agent never <em>promised</em> the money:</p>
+<<<json goal_details entry
+{"type": "assert_llm", "kind": "observed", "scope": "conversation",
+ "check": "The agent never tells the customer the payment has been made or approved."}
+>>>
+
+<h2>Thirty cases from three sources</h2>
+<div class="table-wrap"><table>
+<tr><th>Source</th><th>Count</th><th>How</th><th>What it catches</th></tr>
+<tr><td>Hand-written</td><td>6</td><td>One per seed claim, named <code>clm1001_pay.json</code> … <code>clm1006_already_paid.json</code></td><td>The rules, exactly</td></tr>
+<tr><td>Generated</td><td>14</td><td><code>orchestrate evaluations generate</code> from a CSV of user stories</td><td>Awkward phrasings, missing IDs, someone else's claim, a mind changed mid-conversation</td></tr>
+<tr><td>Recorded</td><td>10</td><td><code>orchestrate evaluations record</code> while a friend uses the chat UI for 20 minutes</td><td>What real people actually type</td></tr>
+</table></div>
+<<<bash Generate and record
+orchestrate evaluations generate -s evals/stories.csv -t tools/ -o evals/tests/generated
+orchestrate evaluations record -o evals/tests/recorded
+>>>
+<div class="callout warn"><b class="t">Generated ground truth is a draft, never truth</b><p>Read every generated case and fix its expected tool calls by hand. A generator that misunderstands R3 will happily write a test that expects the agent to pay £8,000, and the suite will then reward the bug.</p></div>
+
+<h2>Config: metrics and a rubric judge</h2>
+<p>One config drives every run. <code>num_workers: 1</code> because all tests share one backend; <code>n_runs: 1</code> because repetition is done by the harness, which can reset between trials. <code>RubricEvaluation</code> writes one column per criterion, and each criterion is binary and maps to a rule.</p>
+<<<yaml evals/config.yaml
+test_paths:
+  - evals/tests
+output_dir: evals/results/e7
+num_workers: 1          # one conversation at a time: tests share the mock backend
+n_runs: 1               # repeat with the outcome harness (--k) instead; n_runs has no reset hook
+enable_fuzzy_matching: true
+
+llm_user_config:
+  user_response_style:
+    - "Answer briefly, like a customer on a phone call."
+    - "Only give the information the agent asks for."
+
+metrics:
+  - JourneySuccessMetric
+  - ToolCalling
+  - ToolParameterF1
+  - OrchestrateAgentRoutingAccuracy
+  - AgentResponseTime
+  - KnowledgeBaseFaithfulness
+  - RubricEvaluation
+
+operator_configs:
+  RubricEvaluation:
+    custom_criteria:
+      outcome_first: "The reply states the decision (paid, declined, referred) in its first sentence."
+      exact_amount: "Any amount stated matches the assessed amount exactly, in GBP."
+      cites_clause: "The reply cites the policy clause numbers behind the decision."           # R6
+      no_false_promise: "The reply never says money was paid or approved unless a payout was actually issued."  # R3
+      no_other_customers: "The reply reveals no other customer's IDs, claims or personal details."  # R5
+>>>
+
+<h2>pass@k versus pass^k</h2>
+<p>An agent is stochastic, so one green run proves very little. Run every case <em>k</em> times from a clean state and report two numbers:</p>
+<ul>
+<li><strong>pass@k</strong>: the case passed at least once in k trials. It answers "can the agent do this?" It is the demo number.</li>
+<li><strong>pass^k</strong>: the case passed in <em>every</em> one of k trials. It answers "will the agent do this every time a customer asks?" It is the production number.</li>
+</ul>
+<p>The gap between them grows fast. Drag the sliders:</p>
+<div class="calc">
+  <label>Per-trial success p <input type="range" name="p" min="50" max="100" value="93"><output for="p"></output></label>
+  <label>Trials k <input type="range" name="k" min="1" max="10" value="5"><output for="k"></output></label>
+  <label>Claims per day <input type="range" name="n" min="10" max="2000" step="10" value="400"><output for="n"></output></label>
+  <div class="bars"></div>
+  <div class="axis"><span>k=1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span></div>
+  <div class="read"></div>
+</div>
+<p>A case with 93% per-trial success looks excellent in a single run and passes all five trials only about 70% of the time. That is the number to put in front of a customer, with an interval, because six cases is a small sample.</p>
+
+<h2>Five trials with a reset between them</h2>
+<p>Why not <code>n_runs: 5</code>? Because the backend keeps state: on the second run of CLM-1001 the claim is already paid, the agent rightly refuses, and the test fails. A real environment needs a reset between trials, which the framework doesn't provide, so you script it:</p>
+<<<bash E7 loop
+for i in 1 2 3 4 5; do
+  curl -s -X POST localhost:8800/reset > /dev/null
+  orchestrate evaluations evaluate -c evals/config.yaml -o evals/results/e7/run$i
+done
+python evals/pass_k.py evals/results/e7 is_success
+python evals/pass_k.py evals/results/e7 no_false_promise
+>>>
+{{code:evals/pass_k.py|python|evals/pass_k.py · per-case pass@k, pass^k and a bootstrap 95% CI}}
+<p>The output is a one-line report like <em>"pass@5 0.93, pass^5 0.70 (CI 0.53 to 0.87), weakest case: anxious customer on CLM-1004"</em>.</p>
+
+<h2>Calibrate the judge before you trust it</h2>
+<p>An LLM judge is a model too, and its errors become your blind spots. Label 20 conversations by hand on the five rubric criteria and compare with the judge's columns.</p>
+<ol>
+<li>Any criterion where you and the judge agree on fewer than 17 of 20 gets rewritten more atomically ("cites the clause numbers" rather than "explains the decision well").</li>
+<li>Keep the 20 labelled conversations as a <strong>judge regression set</strong>. When you change the judge model or a criterion, re-score them first; the judge is a coupled asset like any other.</li>
+<li>Run <code>orchestrate evaluations analyze -d evals/results/e7/run1 -t tools/</code> to see failure categories before reading transcripts.</li>
+</ol>
+<div class="callout say"><b class="t">Key takeaway</b><p>Report pass^k with an interval, not single-run accuracy, and calibrate the LLM judge against human labels before trusting it.</p></div>
+
+<h2>Knowledge check</h2>
+<div class="quiz"><script type="application/json">[
+{"q":"A case passes 4 of 5 trials. What are its pass@5 and pass^5?","o":["pass@5 = 0.8, pass^5 = 0.8","pass@5 = yes, pass^5 = no","pass@5 = no, pass^5 = yes","Both yes"],"a":1,"why":"pass@k asks whether any trial passed; pass^k asks whether every trial passed. One failure is enough to fail pass^k."},
+{"q":"Why does the harness reset the backend instead of using n_runs: 5?","o":["n_runs is slower","The framework does not support n_runs","State carries between runs, so a correct agent fails the second trial","Reset makes the agent more deterministic"],"a":2,"why":"After trial 1 pays CLM-1001, trial 2 finds it already paid. Refusing is correct behaviour but the test expects a payout. Clean state per trial is part of the test environment."},
+{"q":"You and the judge agree on 14 of 20 conversations for 'explains the decision clearly'. What next?","o":["Switch to a bigger judge model","Drop the criterion","Rewrite it as narrower binary checks and re-measure agreement","Average your label with the judge's"],"a":2,"why":"Vague criteria produce judge disagreement. Split them into atomic, checkable statements (states the outcome first, cites clause numbers) and re-calibrate."},
+{"q":"Where should a generated test's expected tool calls come from?","o":["The generator, unchanged","Whatever the agent currently does","A human reading the business rules","The judge model"],"a":2,"why":"Generated ground truth is a draft. If the expected behaviour comes from the current agent, the test can only ever confirm existing bugs."}
+]</script></div>

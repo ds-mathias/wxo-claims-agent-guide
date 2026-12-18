@@ -1,0 +1,68 @@
+route: 
+nav: 
+---
+<div class="hero">
+  <div>
+    <div class="kicker">Agent release engineering · watsonx Orchestrate</div>
+    <h1>New capability, <em>zero</em> regressions.</h1>
+    <p class="lede">Agents, prompts, models, tools, flows and guardrails are coupled: change one and something you didn't touch breaks. This is a field guide to shipping a production claims agent on watsonx Orchestrate behind an eval suite that grades what happened to the world, a per-case regression gate in CI, and a release you can roll back.</p>
+    <div class="cta">
+      <a class="btn primary" href="#coupling">Start with the coupling problem →</a>
+      <a class="btn" href="#project">Meet the project</a>
+      <a class="btn" href="{{REPO_URL}}">View the code</a>
+    </div>
+    <div class="chips"><span class="chip">pass^k, not accuracy</span><span class="chip">outcome-graded evals</span><span class="chip">per-case regression gate</span><span class="chip">tool-contract snapshots</span><span class="chip">identity-scoped tools</span><span class="chip">draft → live with rollback</span></div>
+    <div class="byline">By {{AUTHOR}}. A complete reference implementation: every line of code is in the repo, and the CI loop runs on a laptop in ten seconds.</div>
+  </div>
+  <div class="term" aria-label="Replay of a real make sim run">
+    <div class="bar"><i></i><i></i><i></i><span>make sim BUG=limit50k · regression gate</span></div>
+    <pre id="term"></pre>
+  </div>
+</div>
+
+<div class="band">
+  <div class="kicker">The problem</div>
+  <h2>Every asset is coupled to every other one</h2>
+  <p class="sub">Pick what changed in a pull request. The highlighted assets are the ones it can silently break, and the chips are the suites that must pass before it merges. This is the same mapping the repo's <code>evals/manifest.py</code> uses in CI.</p>
+  <div class="coupling">
+    <button class="asset" data-k="model"><b>Model</b><span>llm: in agent YAML</span></button>
+    <button class="asset" data-k="prompt"><b>Instructions</b><span>the system prompt</span></button>
+    <button class="asset" data-k="tool_contract"><b>Tool contract</b><span>names, args, docstrings</span></button>
+    <button class="asset" data-k="tool_code"><b>Tool code</b><span>where rules are enforced</span></button>
+    <button class="asset" data-k="flows"><b>Flows</b><span>approval, letters</span></button>
+    <button class="asset" data-k="knowledge"><b>Knowledge</b><span>policy wording</span></button>
+    <button class="asset" data-k="guardrails"><b>Guardrails</b><span>plugins and controls</span></button>
+    <button class="asset" data-k="eval_suite"><b>Eval suite</b><span>tests, checks, judge</span></button>
+  </div>
+  <div class="impact">Select an asset above to see what it couples to.</div>
+</div>
+
+<div class="band">
+  <div class="kicker">The loop</div>
+  <h2>Rules first, evals as the gate, production feeds the suite</h2>
+  <div class="loop">
+    <div><small>01</small><b>Contract</b><p>Seven business rules. Every test, check and guardrail traces back to one.</p></div>
+    <div><small>02</small><b>Build</b><p>Rules in tool code, the model only chooses. Workflow where money moves.</p></div>
+    <div><small>03</small><b>Evaluate</b><p>Outcome-graded, k trials, clean state per trial, a calibrated judge.</p></div>
+    <div><small>04</small><b>Gate</b><p>Per-case comparison with main. Money rules have zero tolerance.</p></div>
+    <div><small>05</small><b>Release</b><p>Draft, re-gate, a named human, then live. Roll back to the last green tag.</p></div>
+    <div><small>06</small><b>Observe</b><p>Weekly numbers, and every production failure becomes a test case.</p></div>
+  </div>
+</div>
+
+<div class="band">
+  <div class="stats">
+    <div class="stat"><b>7</b><span>business rules as the contract</span></div>
+    <div class="stat"><b>11</b><span>coupled asset classes fingerprinted per run</span></div>
+    <div class="stat"><b>3</b><span>CI tiers: commit, pull request, nightly</span></div>
+    <div class="stat"><b>0</b><span>tolerated failures on money rules</span></div>
+  </div>
+</div>
+
+<div class="band">
+  <div class="kicker">The guide</div>
+  <h2>Everything, in order</h2>
+  <div class="cards">
+    {{CARDS}}
+  </div>
+</div>

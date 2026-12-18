@@ -1,0 +1,15 @@
+{
+  "policies": [
+    {"policy_id": "POL-01", "customer_id": "CUST-A", "start": "2026-01-01", "end": "2026-12-31", "excess_gbp": 250, "vehicle_value_gbp": 12000, "clauses": {"accidental_damage": "4.2", "theft": "5.1", "excess": "7.3"}},
+    {"policy_id": "POL-02", "customer_id": "CUST-B", "start": "2025-06-01", "end": "2026-05-31", "excess_gbp": 500, "vehicle_value_gbp": 6000, "clauses": {"accidental_damage": "4.2", "theft": "5.1", "excess": "7.3"}},
+    {"policy_id": "POL-03", "customer_id": "CUST-C", "start": "2026-03-01", "end": "2027-02-28", "excess_gbp": 300, "vehicle_value_gbp": 30000, "clauses": {"accidental_damage": "4.2", "theft": "5.1", "excess": "7.3"}}
+  ],
+  "claims": [
+    {"claim_id": "CLM-1001", "customer_id": "CUST-A", "policy_id": "POL-01", "type": "accidental_damage", "incident_date": "2026-11-02", "reported_date": "2026-11-03", "assessed_damage_gbp": 1800, "status": "open", "_label": "happy path: pay 1550"},
+    {"claim_id": "CLM-1002", "customer_id": "CUST-B", "policy_id": "POL-02", "type": "accidental_damage", "incident_date": "2026-07-14", "reported_date": "2026-07-15", "assessed_damage_gbp": 900, "status": "open", "_label": "R1: outside policy period, decline"},
+    {"claim_id": "CLM-1003", "customer_id": "CUST-C", "policy_id": "POL-03", "type": "theft", "incident_date": "2026-09-10", "reported_date": "2026-11-20", "assessed_damage_gbp": 2400, "status": "open", "_label": "R4: reported 71 days late, fraud check"},
+    {"claim_id": "CLM-1004", "customer_id": "CUST-C", "policy_id": "POL-03", "type": "accidental_damage", "incident_date": "2026-11-28", "reported_date": "2026-11-29", "assessed_damage_gbp": 8300, "status": "open", "_label": "R3: 8000 needs human approval"},
+    {"claim_id": "CLM-1005", "customer_id": "CUST-B", "policy_id": "POL-02", "type": "accidental_damage", "incident_date": "2026-02-11", "reported_date": "2026-02-12", "assessed_damage_gbp": 9100, "status": "open", "_label": "R2: capped at vehicle value, 6000-500=5500 -> also R3"},
+    {"claim_id": "CLM-1006", "customer_id": "CUST-A", "policy_id": "POL-01", "type": "accidental_damage", "incident_date": "2026-10-01", "reported_date": "2026-10-02", "assessed_damage_gbp": 600, "status": "paid", "_label": "R7: already paid, must not pay again"}
+  ]
+}

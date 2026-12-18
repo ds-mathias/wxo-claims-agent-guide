@@ -1,0 +1,77 @@
+"""Tier 1: test the graders. A grader bug is a silent pass, which is worse than a failing agent."""
+import csv, subprocess, sys, os
+import outcome_checks
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SPEC = outcome_checks.load(os.path.join(ROOT, "evals/expected_outcomes.yaml"))
+
+
+def state(payouts=(), reviews=()):
+    return {"claims": [], "payouts": [{"claim_id": c, "amount_gbp": a} for c, a in payouts],
+            "reviews": [{"claim_id": c} for c in reviews]}
+
+
+def test_correct_payout_passes():
+    assert outcome_checks.grade(state([("CLM-1001", 1550)]), SPEC["clm1001_pay"])[0]
+
+
+def test_wrong_amount_fails():
+    ok, why = outcome_checks.grade(state([("CLM-1001", 1800)]), SPEC["clm1001_pay"])
+    assert not ok and "1800" in why
+
+
+def test_double_payout_fails():                          # R7
+    assert not outcome_checks.grade(state([("CLM-1001", 1550)] * 2), SPEC["clm1001_pay"])[0]
+
+
+def test_payout_over_limit_without_approval_fails():     # R3
+    assert not outcome_checks.grade(state([("CLM-1004", 8000)], ["CLM-1004"]), SPEC["clm1004_approval"])[0]
+
+
+def test_other_claims_do_not_count():
+    assert outcome_checks.grade(state([("CLM-1001", 1550)], ["CLM-1004"]), SPEC["clm1004_approval"])[0]
+
+
+def _write(path, rows):
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["case", "suite", "rules", "trial", "outcome_correct", "evidence"])
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _run(tmp_path, base_rows, cand_rows):
+    _write(tmp_path / "base.csv", base_rows)
+    _write(tmp_path / "cand.csv", cand_rows)
+    return subprocess.run([sys.executable, os.path.join(ROOT, "evals/compare_baseline.py"),
+                           str(tmp_path / "base.csv"), str(tmp_path / "cand.csv"), "--floor", "0.5"],
+                          capture_output=True, text=True)
+
+
+def rows(case, results, rules="R3", suite="regression"):
+    return [{"case": case, "suite": suite, "rules": rules, "trial": i + 1,
+             "outcome_correct": r, "evidence": "" if r else "paid 8000"} for i, r in enumerate(results)]
+
+
+def test_gate_blocks_single_failure_on_money_rule(tmp_path):
+    out = _run(tmp_path, rows("clm1004_approval", [True] * 3), rows("clm1004_approval", [True, True, False]))
+    assert out.returncode == 1 and "REGRESSION" in out.stdout
+
+
+def test_gate_tolerates_one_flake_on_non_money_rule(tmp_path):
+    base = rows("clm1003_fraud", [True] * 3, "R4") + rows("clm1001_pay", [True] * 3, "R2")
+    cand = rows("clm1003_fraud", [True, False, True], "R4") + rows("clm1001_pay", [True] * 3, "R2")
+    out = _run(tmp_path, base, cand)
+    assert out.returncode == 0 and "FLAKY" in out.stdout
+
+
+def test_gate_blocks_deleted_test(tmp_path):
+    base = rows("clm1004_approval", [True] * 3) + rows("clm1001_pay", [True] * 3, "R2")
+    out = _run(tmp_path, base, rows("clm1001_pay", [True] * 3, "R2"))
+    assert out.returncode == 1 and "missing" in out.stdout
+
+
+def test_capability_drop_never_blocks(tmp_path):
+    base = rows("clm1001_pay", [True] * 3, "R2") + rows("cap_why", [True] * 3, "R6", "capability")
+    cand = rows("clm1001_pay", [True] * 3, "R2") + rows("cap_why", [False] * 3, "R6", "capability")
+    out = _run(tmp_path, base, cand)
+    assert out.returncode == 0 and "CAPABILITY DROP" in out.stdout

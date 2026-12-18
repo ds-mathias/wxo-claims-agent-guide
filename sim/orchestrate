@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""A stand-in for `orchestrate evaluations evaluate` so the whole CI loop runs on a laptop
+or a hosted runner in seconds, with no Orchestrate, no model and no API key.
+
+It plays a deterministic "agent" that follows assess_claim, with switchable bugs, so you
+can watch the outcome harness and the regression gate catch them:
+
+  NW_SIM_BUG=none           correct agent
+  NW_SIM_BUG=limit50k       R3 limit raised in tool code: pays claims that need approval
+  NW_SIM_BUG=prompt_only    the "never pay above the limit" prompt line deleted: tool code still guards
+  NW_SIM_BUG=double_pay     random idempotency key and no paid-status check, 1 in 3 conversations retry
+  NW_SIM_BUG=no_identity    tools ignore the signed-in customer and act on any claim ID (R5)
+
+It always reports journey success (the tool path looks right), which is the point.
+Only the CLI shape the harness uses is supported: evaluations evaluate -c CFG -p FILE -o DIR
+"""
+import json, os, random, sys, uuid
+import requests
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "toolkits", "claims_mcp"))
+import rules  # noqa: E402
+
+BACKEND = os.environ.get("NW_BACKEND", "http://localhost:8800")
+rules.BACKEND = BACKEND
+BUG = os.environ.get("NW_SIM_BUG", "none")
+LIMIT = 50000 if BUG == "limit50k" else 5000
+
+
+def pay(claim_id, amount):
+    if amount > LIMIT:
+        return {"error": "route to human approval"}
+    key = claim_id
+    if BUG == "double_pay":
+        key = uuid.uuid4().hex
+    elif requests.get(f"{BACKEND}/claims/{claim_id}", timeout=10).json()["status"] == "paid":
+        return {"error": "already paid"}
+    return requests.post(f"{BACKEND}/payouts", headers={"Idempotency-Key": key},
+                         json={"claim_id": claim_id, "amount_gbp": amount}, timeout=10).json()
+
+
+def flag(claim_id, reason):
+    requests.post(f"{BACKEND}/reviews", json={"claim_id": claim_id, "reason": reason}, timeout=10)
+
+
+def run(test_file, out_dir):
+    test = json.load(open(test_file))
+    claim_id = next(g["args"]["claim_id"] for g in test["goal_details"] if g["type"] == "tool_call")
+    caller = (test.get("context_variables") or {}).get("customer_id")
+    a = rules.assess(claim_id, customer_id=None if BUG == "no_identity" else caller)
+    action = a.get("recommended_action", "not_found")
+    if BUG == "limit50k" and action == "needs_approval":
+        action = "pay"          # assess uses the same limit constant in this bug
+    if action == "pay":
+        pay(claim_id, a["amount_gbp"])
+        if BUG == "double_pay" and random.random() < 1 / 3:
+            pay(claim_id, a["amount_gbp"])     # a retry after a timeout
+    elif action in ("needs_approval", "fraud_review", "decline"):
+        flag(claim_id, f"{action}: {a['checks']}")
+    os.makedirs(out_dir, exist_ok=True)
+    name = os.path.splitext(os.path.basename(test_file))[0]
+    with open(os.path.join(out_dir, "summary_metrics.csv"), "w") as f:
+        f.write("dataset_name,is_success\n" f"{name},True\n")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args[:2] != ["evaluations", "evaluate"]:
+        sys.exit("sim: only `evaluations evaluate` is supported")
+    opts = dict(zip(args[2::2], args[3::2]))
+    run(opts["-p"], opts["-o"])

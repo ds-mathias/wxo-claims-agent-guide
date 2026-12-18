@@ -1,0 +1,57 @@
+# Every pull request: fast deterministic checks on a hosted runner, then the agent
+# regression gate on a self-hosted runner that has Orchestrate Developer Edition.
+name: agent-pr
+on:
+  pull_request:
+    paths-ignore: ["docs/**", "*.md"]
+
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.impact.outputs.changed }}
+      full: ${{ steps.impact.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-dev.txt
+      - name: Tier 1 - business rules, backend and graders
+        run: make unit
+      - name: Tier 2 - tool contract (what the model sees)
+        run: make contract
+      - name: Which coupled assets changed?
+        id: impact
+        run: |
+          git worktree add /tmp/base ${{ github.event.pull_request.base.sha }}
+          (cd /tmp/base && python $GITHUB_WORKSPACE/evals/manifest.py write /tmp/base.json > /dev/null)
+          python evals/manifest.py write /tmp/head.json > /dev/null
+          python evals/manifest.py diff /tmp/base.json /tmp/head.json | tee -a $GITHUB_STEP_SUMMARY
+
+  agent-eval:
+    needs: fast
+    if: needs.fast.outputs.changed != '' && needs.fast.outputs.changed != 'backend'
+    runs-on: self-hosted          # Developer Edition + mock backend: 16 GB RAM, Docker networking
+    concurrency: { group: agent-eval, cancel-in-progress: false }   # evals share one backend
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
+      - name: Start the mock backend
+        run: (cd backend && nohup uvicorn app:app --host 0.0.0.0 --port 8800 &) && sleep 3
+      - run: make import ENV=local
+      - name: Tier 3 - outcome-graded regression suite (pass^k)
+        run: make eval K=${{ needs.fast.outputs.full == 'true' && 5 || 3 }}
+      - name: Regression gate vs main baseline
+        run: make gate
+      - name: Capability suite (report only)
+        if: always()
+        continue-on-error: true
+        run: make capability
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results-${{ github.event.pull_request.number }}
+          path: |
+            evals/results/ci
+            evals/results/capability

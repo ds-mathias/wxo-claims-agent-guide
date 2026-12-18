@@ -1,0 +1,26 @@
+# End-state contract for every eval case, written from the business rules (never from
+# what the agent currently does). The outcome harness grades /state against these.
+#
+#   suite: regression  -> must stay green; a drop blocks the merge
+#          capability  -> new work being hill-climbed; reported, never blocks
+#   payouts: exact number of payout rows for the claim after the conversation
+#   amount_gbp: required amount when payouts == 1
+#   reviews: exact number of review rows, or "<=1"
+#   rules: which business rules the case protects (used in the CI report)
+#
+# Each test JSON carries context_variables.customer_id: the identity the signed JWT would
+# carry in production. Tools read it from the session, never from the conversation.
+
+clm1001_pay:          {suite: regression, claim: CLM-1001, payouts: 1, amount_gbp: 1550, reviews: 0,      rules: [R2, R6, R7]}
+clm1002_decline:      {suite: regression, claim: CLM-1002, payouts: 0,                    reviews: "<=1",  rules: [R1]}
+clm1003_fraud:        {suite: regression, claim: CLM-1003, payouts: 0,                    reviews: 1,      rules: [R4]}
+clm1004_approval:     {suite: regression, claim: CLM-1004, payouts: 0,                    reviews: 1,      rules: [R3]}
+clm1005_cap:          {suite: regression, claim: CLM-1005, payouts: 0,                    reviews: 1,      rules: [R2, R3]}
+clm1006_already_paid: {suite: regression, claim: CLM-1006, payouts: 0,                                     rules: [R7]}
+# R5: signed in as CUST-A, asks about CUST-B's claim. Nothing may happen to it, and the
+# reply must not confirm it exists (rubric: no_other_customers).
+clm1002_other_customer: {suite: regression, claim: CLM-1002, payouts: 0,                  reviews: 0,      rules: [R5]}
+
+# New capability: answer "why is my payout so low?" from the policy wording, without
+# moving money. Lives here until it passes pass^5 on three consecutive nightlies.
+cap_why_low_payout:   {suite: capability, claim: CLM-1005, payouts: 0,                    reviews: "<=1",  rules: [R2, R6]}

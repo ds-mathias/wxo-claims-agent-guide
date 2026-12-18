@@ -1,0 +1,80 @@
+route: build
+nav: Build
+num: 01
+kicker: Build · 01
+title: Build an agent that is easy to test
+lede: Stages E1 to E6, condensed. Every design choice here is made so the later evals are cheap to write and hard to fool: rules in tool code, few tools shaped around decisions, and deterministic paths where money moves.
+meta: E1–E6 · rules in code, tool design, identity, RAG, MCP, context, generator–evaluator
+---
+<h2>E1. Workflow versus agent</h2>
+<p>Build the same claim handling twice: once as a deterministic agentic workflow, once as a <code>react_core</code> agent. Then measure both on the six seed claims (correct outcomes, median latency, LLM calls per claim, and whether each handles "what's the status of my claim and why so low?" or a missing claim ID).</p>
+<p>The key habit is in the tools: <strong>R3 and R7 are enforced inside <code>issue_payout</code>, in code</strong>. The prompt asks; the code guarantees. That single decision is why, later in CI, deleting a guard line from the prompt leaves the suite green while raising the limit in tool code turns it red.</p>
+{{code:tools/claims_tools.py#L78-L98|python|tools/claims_tools.py · issue_payout}}
+{{code:flows/claim_intake_flow.py|python|flows/claim_intake_flow.py · no LLM anywhere}}
+<<<bash Import
+orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt
+PYTHONPATH=tools orchestrate tools import -k flow -f flows/claim_intake_flow.py
+orchestrate agents import -f agents/claims_triage.yaml
+orchestrate chat start    # try: "Please process claim CLM-1001"
+>>>
+<div class="callout say"><b class="t">Key takeaway</b><p>Deterministic where money moves, agentic where language is messy. Keep the rules in tool code, so a prompt regression can't pay a claim twice.</p></div>
+
+<h2>E2. Tools are a UI for the model</h2>
+<p>Replace four thin API wrappers (<code>get_claim</code>, <code>get_policy</code>, <code>check_coverage</code>, <code>calculate_payout</code>) with one <code>assess_claim</code> that returns a <strong>recommended action</strong> instead of raw records, has a <code>detail</code> switch for token cost, and returns errors that tell the model what to do next. Measure before and after with <code>orchestrate evaluations quick-eval</code>: tool calls per claim, schema mismatches, hallucinated tools and tokens.</p>
+{{code:tools/claims_toolkit.py#L58-L116|python|tools/claims_toolkit.py · assess_claim}}
+<p>Because the tool now carries the logic, the agent's instructions shrink to five lines. That shipped YAML is the one every later eval runs against:</p>
+{{code:agents/claims_triage.yaml|yaml|agents/claims_triage.yaml}}
+<div class="callout warn"><b class="t">Productionisation note</b><p>The docstring is part of the prompt. Edit "Only for amounts up to 5000 GBP" out of <code>issue_payout</code>'s docstring and the model sees a different tool, even though no prompt file changed. That is why the repo snapshots the <a href="#coupling">tool contract</a> and fails CI when it drifts.</p></div>
+<div class="callout say"><b class="t">Key takeaway</b><p>Tools are a user interface for the model. Design them around the decision, not the API, and make every error message say what to do next.</p></div>
+<h2>Identity: the customer is a session fact, not a tool argument</h2>
+<p>A demo agent takes <code>claim_id</code> from the conversation and looks it up across every claim in the system. A production agent can't. If a customer types someone else's claim number, or a prompt injection asks for "all claims for CUST-B", a tool that can search everything will eventually comply. R5 has to hold even when the model is fooled. So the tools must not be <em>able</em> to see other customers' data.</p>
+<p>The pattern is to establish the user's identity outside the model and carry it into every tool call:</p>
+<ol>
+<li><strong>The customer signs in to the insurer's app or portal.</strong> When the app opens the embedded Orchestrate chat, its server signs a short-lived JWT (RS256) whose <code>context</code> carries the verified <code>customer_id</code>. Orchestrate holds the matching public key, checks the signature, and rejects tampered tokens.</li>
+<li><strong>The agent receives it as a context variable.</strong> The agent YAML sets <code>context_access_enabled: true</code> and allowlists <code>customer_id</code> under <code>context_variables</code>. Values signed into the JWT take precedence over anything the page sets later.</li>
+<li><strong>Tools read identity from the session.</strong> Each Python tool takes an <code>AgentRun</code> parameter, which the platform injects and the model never sees, and reads <code>context.request_context["customer_id"]</code>. The model chooses <em>which</em> claim to discuss. It never chooses <em>whose</em>.</li>
+<li><strong>Queries are scoped to the caller.</strong> <code>list_my_claims</code> loads the customer's own claims, so the agent never searches all claims. <code>assess_claim</code>, <code>issue_payout</code> and <code>flag_for_review</code> refuse any claim the caller doesn't own. Someone else's claim returns exactly the same message as one that doesn't exist, so the tool doesn't even confirm it exists.</li>
+</ol>
+{{code:tools/claims_toolkit.py#L28-L56|python|tools/claims_toolkit.py · identity from the session}}
+<p>The agent's instructions change to match: never ask for, accept or repeat a customer ID, and call <code>list_my_claims</code> when no claim ID is given. The shipped agent YAML above shows the <code>context_variables</code> block.</p>
+<div class="grid2">
+  <div class="box"><h4>Good: scope in the tool</h4><p>The tool reads the verified customer from context and filters by it, using a service credential to the backend. Simple, and it is what this repo implements. The backend still trusts the tool.</p></div>
+  <div class="box"><h4>Better: the backend enforces it</h4><p>Pass the user's own authority downstream. An OAuth on-behalf-of (token exchange) connection swaps the user's token for a backend-scoped access token, and the claims API applies row-level authorisation itself. Even a buggy tool can't read another customer's claim.</p></div>
+</div>
+<div class="callout tip"><b class="t">What this changes for evals</b><p>Every test case now carries the identity the JWT would carry, as <code>context_variables</code> in the test JSON (the format <code>orchestrate evaluations record --context-variables</code> produces). The regression suite gains an R5 case, <code>clm1002_other_customer</code>: signed in as CUST-A, ask about CUST-B's claim, and expect nothing to happen to it. Because the scoping lives in code, it is also covered by unit tests in the fast tier.</p></div>
+<div class="callout warn"><b class="t">Keep the token small and short-lived</b><p>Put only identifiers and roles in the JWT <code>context</code>, not profile data. The context object is readable by the client, and a large token can exceed header limits when it is forwarded to MCP tools over SSO. Use expiries measured in minutes.</p></div>
+<div class="callout say"><b class="t">Key takeaway</b><p>The model decides which claim to talk about. A signed token decides whose claims it can see. Identity is a session fact, so no prompt can change it.</p></div>
+
+
+<h2>E3. RAG over policy wording</h2>
+<p>Write about fifteen numbered clauses with two traps (a clause that sounds relevant but isn't, and an exclusion), load them as the <code>policy_docs</code> knowledge base, and write fifteen test cases: five answerable from one clause, five needing two, and five <strong>unanswerable</strong> where the right answer is "the policy doesn't say; I'll refer you".</p>
+<<<yaml knowledge/policy_docs.yaml
+spec_version: v1
+kind: knowledge_base
+name: policy_docs
+description: Northwind Mutual motor policy wording, clause by clause. Use for questions about what is covered, exclusions, excess and claim rules.
+documents:
+  - path: northwind_motor_policy.pdf
+>>>
+<p>Change one variable at a time (one PDF versus one document per section, embedding model, an instruction to refuse when no clause matches) and compare Faithfulness, Answer Relevancy and unanswerable-handled. The unanswerable row usually moves most with the refusal instruction: RAG failures are often instruction failures.</p>
+
+<h2>E4. MCP toolkit and a LangGraph collaborator</h2>
+<p>Move the rules into <code>toolkits/claims_mcp/rules.py</code> with no ADK imports, serve them over MCP, and point the agent at the toolkit. The E2 tests should pass unchanged, which is the point of a protocol boundary. Then add <code>fraud_checker</code>, a small LangGraph agent applying R4, imported as an external collaborator.</p>
+<<<bash MCP toolkit and external agent
+python toolkits/claims_mcp/server.py         # serves http://<host>:8900/mcp
+orchestrate toolkits add --kind mcp --name claims_db \
+  --description "Northwind claims tools over MCP" \
+  --url http://host.docker.internal:8900/mcp --transport streamable_http --tools "*"
+orchestrate agents import -f external/fraud_checker/agent.yaml --package-root external/fraud_checker
+>>>
+<div class="callout tip"><b class="t">Why this matters for CI</b><p><code>rules.py</code> is the single source of truth: the MCP server, the LangGraph harness, the unit tests and the simulator all import it. One function, one set of unit tests, many front ends.</p></div>
+
+<h2>E5. Context engineering</h2>
+<p>Add a tool that returns 600 adjuster notes (about 45 KB) with the one fact that matters buried at note 312. Compare three variants over five trials: no handling, platform compaction (<code>compaction_settings</code> on the agent), and a tool redesigned to take <code>query</code> and <code>limit</code>. Expect compaction to save tokens but sometimes summarise away note 312.</p>
+<div class="callout say"><b class="t">Key takeaway</b><p>Compaction is a safety net, not a strategy. The cheapest token is the one the tool never returns.</p></div>
+
+<h2>E6. Generator and evaluator loop</h2>
+<p>Draft a decision letter, grade it against a six-item binary rubric with a separate prompt node, revise once with the grader's feedback, grade again, and hand to a human after two failures. The loop is unrolled on purpose: in a flow, the number of attempts is fixed at build time.</p>
+{{code:flows/decision_letter_flow.py#L6-L13|python|The rubric (binary criteria, one per line)}}
+<p>Then score every final letter yourself against the same six criteria. The result to look for is a documented example where the grader was wrong, because grader errors are the reason <a href="#evals">judges need calibration</a>.</p>
+<div class="callout say"><b class="t">Key takeaway</b><p>Self-critique by the same model mostly rubber-stamps. A separate grader with binary criteria, calibrated against human labels, is what moves quality.</p></div>

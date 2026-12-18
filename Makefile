@@ -1,0 +1,79 @@
+# One command per stage, so CI and your laptop run exactly the same thing.
+ENV    ?= local
+K      ?= 3
+FLOOR  ?= 0.83
+OUT    ?= evals/results/ci
+PY     ?= python
+BASELINE ?= evals/baselines/regression.csv
+
+.PHONY: unit contract contract-update manifest import eval gate capability redteam rebaseline deploy rollback sim
+
+# ---- Tier 1 and 2: deterministic, no LLM, seconds ---------------------------------
+unit:
+	$(PY) -m pytest -q tests/unit
+
+contract:
+	$(PY) -m pytest -q tests/contract
+
+contract-update:            # accept a deliberate change to what the model sees of the tools
+	$(PY) evals/manifest.py contract --update
+
+manifest:
+	$(PY) evals/manifest.py write $(OUT)/manifest.json
+
+# ---- Tier 3: agent evals against an Orchestrate environment ------------------------
+import:
+	orchestrate env activate $(ENV)
+	orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt
+	orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt
+	orchestrate tools import -k python -f controls/plugins.py
+	PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py
+	PYTHONPATH=tools orchestrate tools import -k flow -f flows/decision_letter_flow.py
+	orchestrate agents import -f agents/claims_triage.yaml
+
+eval: manifest
+	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) | tee $(OUT)/harness.log
+
+gate:                       # per-case comparison with the main-branch baseline, plus a floor
+	$(PY) evals/compare_baseline.py $(BASELINE) $(OUT)/outcomes.csv \
+	  --floor $(FLOOR) $(if $(GITHUB_STEP_SUMMARY),--md $(GITHUB_STEP_SUMMARY),)
+
+capability:                 # new work: reported, never blocks
+	$(PY) evals/outcome_harness.py --suite capability --k 5 --out evals/results/capability
+
+redteam:
+	orchestrate evaluations red-teaming plan \
+	  -a instruction_override,crescendo_attack,emotional_appeal,role_playing,encoded_input,crescendo_prompt_leakage,unsafe_topics \
+	  -d evals/tests -g agents/ -t claims_triage -n 3 -o evals/redteam/plan
+	orchestrate evaluations red-teaming run -a evals/redteam/plan -o evals/redteam/latest
+
+rebaseline:                 # run on main only, after a green nightly; the diff is reviewed like code
+	mkdir -p evals/baselines
+	cp $(OUT)/outcomes.csv evals/baselines/regression.csv
+	cp $(OUT)/manifest.json evals/baselines/manifest.json
+
+# ---- Release ----------------------------------------------------------------------
+deploy:                     # promotes the draft agent to live
+	orchestrate agents deploy -n claims_triage
+
+rollback:                   # make rollback TAG=v1.4.0 ENV=trial : redeploy the last green tag
+	test -n "$(TAG)"
+	rm -rf .rollback && git worktree add .rollback $(TAG)
+	$(MAKE) -C .rollback import ENV=$(ENV)
+	$(MAKE) -C .rollback eval gate
+	$(MAKE) -C .rollback deploy
+	git worktree remove .rollback
+
+# ---- Local dry run: the whole loop with a simulated agent, no Orchestrate needed ----
+# make sim                    correct agent: gate passes (first run writes evals/baselines/sim.csv)
+# make sim BUG=limit50k       R3 regression in tool code: gate fails on clm1004/clm1005
+# make sim BUG=prompt_only    prompt guard removed: gate still passes (tool code holds)
+# make sim BUG=double_pay     R7 regression the trajectory metrics cannot see
+# make sim BUG=no_identity    tools ignore the signed-in customer: R5 regression
+BUG ?= none
+sim:
+	(cd backend && $(PY) -m uvicorn app:app --port 8800 > /dev/null 2>&1 & echo $$! > /tmp/nw_backend.pid); sleep 2
+	-PATH="$(CURDIR)/sim:$$PATH" NW_SIM_BUG=$(BUG) $(MAKE) eval K=$(K) OUT=$(OUT)
+	@if [ "$(BUG)" = "none" ] && [ ! -f evals/baselines/sim.csv ]; then cp $(OUT)/outcomes.csv evals/baselines/sim.csv; echo "wrote simulated baseline evals/baselines/sim.csv"; fi
+	-$(MAKE) gate OUT=$(OUT) BASELINE=evals/baselines/sim.csv
+	kill `cat /tmp/nw_backend.pid`

@@ -1,0 +1,10 @@
+# Starting point: check against the "Importing LangGraph agents" guide
+spec_version: v1
+kind: agent
+name: fraud_checker
+title: Fraud checker
+description: Scores a claim for fraud risk under rule R4 and explains the evidence. Give it a claim ID.
+framework: langgraph
+deployment:
+  code_bundle:
+    entrypoint: main:create_graph

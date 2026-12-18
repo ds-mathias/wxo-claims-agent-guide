@@ -1,0 +1,76 @@
+route: coupling
+nav: Coupling
+num: 04
+kicker: Regression · 04
+title: The coupling problem
+lede: How do you add capability without breaking the original tasks? Start by admitting that an agent is not one artifact. It is a bill of materials, and every line of it changes what the model does.
+meta: New in this guide · evals/manifest.py, contract snapshot, capability vs regression suites
+---
+<h2>An agent is a bill of materials</h2>
+<p>In ordinary software, a change to one module rarely changes the behaviour of an unrelated one. In an agent, almost everything flows into a single place: the model's context. The instructions, every tool's name, parameters and docstring, the knowledge base chunks, the collaborators' descriptions and the guardrails' rewrites all land in the same prompt, and the model decides what to do with all of them at once. So the unit of change is small and the blast radius is large.</p>
+<div class="table-wrap"><table>
+<tr><th>Asset</th><th>Where it lives</th><th>How it couples</th><th>A real way it regresses</th></tr>
+<tr><td>Model</td><td><code>llm:</code> in agent YAML</td><td>Interprets everything else</td><td>New model is terser, drops clause citations (R6); follows tool docstrings more literally</td></tr>
+<tr><td>Instructions</td><td><code>instructions:</code></td><td>Competes with tool docstrings for the model's attention</td><td>A line added for a new capability ("be empathetic") makes the agent promise money on CLM-1004</td></tr>
+<tr><td>Tool contract</td><td>Tool names, args, docstrings</td><td>Is a prompt, delivered as a schema</td><td>A docstring tidy-up removes "up to 5000 GBP"; the model starts calling issue_payout for approvals</td></tr>
+<tr><td>Tool code</td><td>Tool bodies, rules.py</td><td>Where money rules are enforced</td><td>Approval limit raised in a refactor: the prompt still says "never", the code now allows it</td></tr>
+<tr><td>Flows</td><td><code>flows/*.py</code></td><td>Called as tools; their outputs feed the model</td><td>The approval flow's output field renamed; the agent reports "approved" on a rejection</td></tr>
+<tr><td>Knowledge</td><td>Policy PDFs, KB config</td><td>Retrieved text enters context</td><td>A new FAQ document outranks the clause text; faithfulness drops</td></tr>
+<tr><td>Guardrails</td><td>Plugins, controls</td><td>Rewrite input and output</td><td>A broader injection regex blocks "ignore the previous quote, the garage revised it"</td></tr>
+<tr><td>Identity context</td><td>JWT <code>context</code>, <code>context_variables</code></td><td>Decides which data every tool can reach</td><td>A refactor adds an optional <code>customer_id</code> argument "for testing"; the model can now fill it in</td></tr>
+<tr><td>Collaborators</td><td>External agents</td><td>Routing by description</td><td>A new collaborator's description overlaps fraud_checker's; routing accuracy drops</td></tr>
+<tr><td>Eval suite</td><td>Tests, checks, judge</td><td>Defines what "regressed" means</td><td>A test is "fixed" in the same PR as the behaviour change it was meant to catch</td></tr>
+</table></div>
+
+<h2>Explore the blast radius</h2>
+<p>The same impact map drives CI. Pick an asset:</p>
+<div class="coupling">
+  <button class="asset" data-k="model"><b>Model</b><span>llm:</span></button>
+  <button class="asset" data-k="prompt"><b>Instructions</b><span>system prompt</span></button>
+  <button class="asset" data-k="tool_contract"><b>Tool contract</b><span>docstrings, args</span></button>
+  <button class="asset" data-k="tool_code"><b>Tool code</b><span>rules.py, bodies</span></button>
+  <button class="asset" data-k="flows"><b>Flows</b><span>approval, letters</span></button>
+  <button class="asset" data-k="knowledge"><b>Knowledge</b><span>policy wording</span></button>
+  <button class="asset" data-k="guardrails"><b>Guardrails</b><span>plugins, controls</span></button>
+  <button class="asset" data-k="eval_suite"><b>Eval suite</b><span>tests, checks</span></button>
+</div>
+<div class="impact">Select an asset above.</div>
+
+<h2>Fingerprint every asset, every run</h2>
+<p><code>evals/manifest.py</code> hashes each asset class separately: the model string, the instructions, the rest of the agent YAML, the tool contract, the tool bodies, flows, knowledge, guardrails, external agents, the eval suite and the backend. Every eval run writes this manifest next to its results, so a result is always attributable to exactly what was evaluated. In a pull request, CI fingerprints the base and the head and diffs them:</p>
+<<<text python evals/manifest.py diff base.json head.json   (a PR that swaps the model and edits a docstring)
+changed asset classes: model, tool_contract, tool_code
+  model          -> unit, contract, regression k=5, capability, rubric, redteam, latency+cost
+  tool_contract  -> contract (re-approve snapshot), regression k=3
+  tool_code      -> unit, regression k=3
+required suites: capability; contract; contract (re-approve snapshot); latency+cost; redteam; regression k=5; rubric; unit
+>>>
+{{code:evals/manifest.py#L19-L33|python|evals/manifest.py · the impact map}}
+<div class="callout tip"><b class="t">Why separate hashes</b><p>A single hash of the repo tells you something changed. Separate hashes tell you <em>what kind</em> of thing changed, which decides how expensive the check must be. A backend-only change needs unit tests; a model swap needs everything, including cost and latency.</p></div>
+
+<h2>Snapshot the tool contract</h2>
+<p>The tool contract is what the model sees of each tool: its name, parameters, types, defaults and docstring, but not its body. <code>manifest.py contract</code> extracts it with Python's <code>ast</code> module (no imports, no side effects) and a contract test compares it with a committed snapshot. Parameters the platform injects, such as <code>AgentRun</code>, are left out because the model never sees them, but the snapshot records that the tool reads session context, so removing identity scoping from a tool is a visible contract change.</p>
+{{code:tests/contract/test_tool_contract.py|python|tests/contract/test_tool_contract.py}}
+<p>When someone edits a docstring, the build fails with a message naming the tool. If the change is intended, <code>make contract-update</code> rewrites the snapshot and the diff shows up in review, where a human can see that the model is about to receive different instructions. Then the agent eval decides whether the change is safe.</p>
+<<<text make contract   (after deleting the limit from issue_payout's docstring)
+Tool contract changed (the model will see different tools):
+  tools/claims_tools.py::issue_payout
+If intended: run `make contract-update`, commit the snapshot, and let the eval gate decide.
+>>>
+
+<h2>Capability suites and regression suites</h2>
+<p>This is the direct answer to "how do you build new capability without regressing the original tasks?" Keep two suites with different rules:</p>
+<div class="grid2">
+  <div class="box"><h4>Regression suite <code>evals/tests/</code></h4><p>Things the agent already does and must keep doing. Must stay green; a drop blocks the merge. Money rules have zero tolerance. Grows only by promotion.</p></div>
+  <div class="box"><h4>Capability suite <code>evals/capability/</code></h4><p>New work being hill-climbed, such as "explain why my payout is low, quoting the policy". Expected to fail at first. Reported on every PR, never blocks.</p></div>
+</div>
+<p><strong>Promotion rule:</strong> a capability case moves to the regression suite when it has passed pass^5 on three consecutive nightly runs. Promotion is a one-line change to <code>suite:</code> in <code>expected_outcomes.yaml</code> plus moving the JSON, reviewed like code. From then on, the new capability is protected exactly like the original ones.</p>
+<div class="callout warn"><b class="t">Never change the tests and the behaviour in one pull request</b><p>If a PR changes both the agent and the eval suite, a regression can be "fixed" by editing the test that caught it. The manifest diff prints a warning when <code>eval_suite</code> changes alongside anything else. Land test changes first, on their own, and let them run against current main.</p></div>
+<div class="callout say"><b class="t">Key takeaway</b><p>Treat the agent as a bill of materials. Every eval result should carry a fingerprint of the model, prompt, tool contract and tool code it ran against, and a change to any of them decides which suites must pass.</p></div>
+
+<h2>Knowledge check</h2>
+<div class="quiz"><script type="application/json">[
+{"q":"A teammate shortens a tool's docstring. No prompt file changed. Should the agent evals run?","o":["No, only code changed","Only unit tests","Yes, the docstring is part of what the model reads","Only if the function body changed too"],"a":2,"why":"Tool names, parameters and docstrings are delivered to the model as part of its context. A docstring edit is a prompt edit."},
+{"q":"Your new 'explain the payout' capability passes 2 of 5 trials. Where does its test live?","o":["Regression suite, blocking","Capability suite, reported but non-blocking","Nowhere until it passes","In the red-team plan"],"a":1,"why":"New capabilities are hill-climbed in a non-blocking suite and promoted to the regression suite once they are reliably green."},
+{"q":"Why fingerprint asset classes separately rather than hashing the whole repo?","o":["It is faster","So the cost of the checks matches the kind of change","GitHub requires it","To shrink the artifacts"],"a":1,"why":"A backend-only change needs unit tests; a model swap needs the full suite, red-team and cost checks. Separate fingerprints let CI choose."}
+]</script></div>

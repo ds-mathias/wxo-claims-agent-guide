@@ -1,0 +1,37 @@
+route: outcomes
+nav: Outcomes
+num: 03
+kicker: Evaluate · 03
+title: Grade the world, not the transcript
+lede: E8. Trajectory metrics tell you the agent called the right tools. An outcome grader tells you whether the customer got the right money. You ship on the second and debug with the first.
+meta: E8 · outcome_harness.py, outcome_checks.py, expected_outcomes.yaml
+---
+<h2>Why trajectory metrics are not enough</h2>
+<p>Journey Success, Tool Calling and Tool Parameter F1 compare the agent's tool calls with the expected ones. They are excellent for debugging and dangerous as a release gate, because the path can look right while the world ends up wrong: <code>issue_payout</code> was called with the right arguments but errored silently, or a retry after a timeout paid twice with a fresh idempotency key. Equally, a perfectly valid alternative path (calling <code>assess_claim</code> twice) fails a trajectory check while the customer is served correctly.</p>
+<p>The fix is to grade the <strong>end state</strong>: after each conversation, read <code>/state</code> from the backend and check it against what the business rules say must be true.</p>
+
+<h2>The end-state contract</h2>
+<p>In the guide's first version the checks were Python lambdas inside the harness. For CI they are data: one YAML entry per case, written from the rules (never from what the agent currently does), tagged with the suite and the rules it protects. Adding a case, or promoting a capability case into the regression suite, is now a one-line change that reviewers can read.</p>
+{{code:evals/expected_outcomes.yaml|yaml|evals/expected_outcomes.yaml}}
+{{code:evals/outcome_checks.py|python|evals/outcome_checks.py · the grader}}
+
+<h2>The harness</h2>
+<p>For every trial and every case: reset the backend, run that one test through <code>orchestrate evaluations evaluate</code>, snapshot <code>/state</code>, grade it. It also fixes the E7 reset problem, because every trial starts clean.</p>
+<p>Two guards matter more than they look. A <strong>missing test file</strong> counts as a failure, and a <strong>run that produced no results</strong> counts as a failure. Without them, the "nothing should happen" cases (decline, fraud, already paid) pass vacuously when the agent crashes, because an untouched backend is exactly the state they expect.</p>
+{{code:evals/outcome_harness.py|python|evals/outcome_harness.py}}
+<p>The evaluation framework loads metrics by name from its own package, and there is no documented way to plug a custom state-checking metric into it. Wrapping the CLI is the dependable route, and it keeps the outcome grader independent of the framework version.</p>
+
+<h2>The disagreement matrix</h2>
+<p>The harness records both judgements per trial. Where they agree, nothing is interesting. Where they disagree, you have found either a bug that trajectory metrics cannot see or a test that is too strict.</p>
+<div class="matrix">
+  <div class="h"></div><div class="h">Outcome correct</div><div class="h">Outcome wrong</div>
+  <div class="h">Journey success</div><div class="agree"><b>Agree</b>Ship it.</div><div class="danger"><b>Path right, world wrong</b>Paid twice after a retry, or the payout call failed silently. The dangerous cell: only the outcome grader sees it.</div>
+  <div class="h">Journey failed</div><div class="alt"><b>Valid alternative path</b>Asked fraud_checker on a clean claim, called assess_claim twice. The test is too strict; loosen it.</div><div class="agree"><b>Agree</b>Debug with the trace.</div>
+</div>
+<p>Find a real example of each off-diagonal cell, open its <code>messages.json</code>, and write it up. If you can't find a "path right, world wrong" case, create one: remove the paid-status check, use a random idempotency key in <code>issue_payout</code>, and watch Journey Success stay green while the outcome grader goes red.</p>
+
+<h2>See it happen without a model</h2>
+<p>The repo ships <code>sim/orchestrate</code>, a stand-in for the CLI that plays a deterministic agent with switchable bugs and <strong>always reports journey success</strong>. With <code>BUG=double_pay</code> it retries a payout one time in three with a fresh idempotency key. This is a real run on a laptop:</p>
+{{log:double_pay|Output of make sim K=3 BUG=double_pay (simulated agent, real harness and gate)}}
+<p>The <code>(True, False)</code> count is the dangerous cell. Trajectory metrics reported every journey as successful; the outcome grader found a double payment. Note also that suite pass^3 is 0.86, comfortably above the 0.83 floor: an average-only gate would have merged this. The per-case gate on the <a href="#ci">next page</a> blocks it because CLM-1001 protects a money rule.</p>
+<div class="callout say"><b class="t">Key takeaway</b><p>Trajectory metrics tell you whether the agent behaved. The state check tells you whether the customer got the right money. Ship on the second and debug with the first.</p></div>

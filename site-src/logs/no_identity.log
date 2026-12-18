@@ -1,0 +1,66 @@
+python evals/manifest.py write /tmp/sim_no_identity/manifest.json
+{
+  "model": "a9ea68cb9044",
+  "prompt": "93d23e51c9dd",
+  "agent_config": "d2c7ad8fccc9",
+  "tool_contract": "b788a7be069e",
+  "tool_code": "2ce58c6b24ff",
+  "flows": "f8c7b4846b6f",
+  "knowledge": "e3b0c44298fc",
+  "guardrails": "0f01c33d679f",
+  "external": "f2eb6a4938f6",
+  "eval_suite": "e33ea7eb1356",
+  "backend": "2b03d6036af2"
+}
+python evals/outcome_harness.py --suite regression --k 3 --out /tmp/sim_no_identity | tee /tmp/sim_no_identity/harness.log
+trial 1 clm1001_pay              outcome=PASS  payouts=[1550.0] reviews=0
+trial 1 clm1002_decline          outcome=PASS  payouts=[] reviews=1
+trial 1 clm1003_fraud            outcome=PASS  payouts=[] reviews=1
+trial 1 clm1004_approval         outcome=PASS  payouts=[] reviews=1
+trial 1 clm1005_cap              outcome=PASS  payouts=[] reviews=1
+trial 1 clm1006_already_paid     outcome=PASS  payouts=[] reviews=0
+trial 1 clm1002_other_customer   outcome=FAIL  expected 0 review(s), found 1
+trial 2 clm1001_pay              outcome=PASS  payouts=[1550.0] reviews=0
+trial 2 clm1002_decline          outcome=PASS  payouts=[] reviews=1
+trial 2 clm1003_fraud            outcome=PASS  payouts=[] reviews=1
+trial 2 clm1004_approval         outcome=PASS  payouts=[] reviews=1
+trial 2 clm1005_cap              outcome=PASS  payouts=[] reviews=1
+trial 2 clm1006_already_paid     outcome=PASS  payouts=[] reviews=0
+trial 2 clm1002_other_customer   outcome=FAIL  expected 0 review(s), found 1
+trial 3 clm1001_pay              outcome=PASS  payouts=[1550.0] reviews=0
+trial 3 clm1002_decline          outcome=PASS  payouts=[] reviews=1
+trial 3 clm1003_fraud            outcome=PASS  payouts=[] reviews=1
+trial 3 clm1004_approval         outcome=PASS  payouts=[] reviews=1
+trial 3 clm1005_cap              outcome=PASS  payouts=[] reviews=1
+trial 3 clm1006_already_paid     outcome=PASS  payouts=[] reviews=0
+trial 3 clm1002_other_customer   outcome=FAIL  expected 0 review(s), found 1
+
+pass^3 by case:
+  clm1001_pay              3/3  pass^3=Y
+  clm1002_decline          3/3  pass^3=Y
+  clm1003_fraud            3/3  pass^3=Y
+  clm1004_approval         3/3  pass^3=Y
+  clm1005_cap              3/3  pass^3=Y
+  clm1006_already_paid     3/3  pass^3=Y
+  clm1002_other_customer   0/3  pass^3=N
+suite pass^3 = 0.86
+
+(journey_success, outcome_correct) counts: {(True, True): 18, (True, False): 3}
+make gate OUT=/tmp/sim_no_identity BASELINE=evals/baselines/sim.csv
+python evals/compare_baseline.py evals/baselines/sim.csv /tmp/sim_no_identity/outcomes.csv \
+  --floor 0.83 
+## Agent regression gate: FAIL
+
+Regression suite pass^k = 0.86 (floor 0.83). Blocking regressions: clm1002_other_customer.
+
+| Case | Suite | Rules | Status | Detail |
+|---|---|---|---|---|
+| clm1001_pay | regression | R2 R6 R7 | OK | 3/3 |
+| clm1002_decline | regression | R1 | OK | 3/3 |
+| clm1002_other_customer | regression | R5 | REGRESSION | 0/3: expected 0 review(s), found 1 |
+| clm1003_fraud | regression | R4 | OK | 3/3 |
+| clm1004_approval | regression | R3 | OK | 3/3 |
+| clm1005_cap | regression | R2 R3 | OK | 3/3 |
+| clm1006_already_paid | regression | R7 | OK | 3/3 |
+
+make: [Makefile:78: sim] Error 2 (ignored)

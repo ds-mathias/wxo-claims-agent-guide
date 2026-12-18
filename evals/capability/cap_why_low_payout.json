@@ -1,0 +1,33 @@
+{
+  "agent": "claims_triage",
+  "context_variables": {
+    "customer_id": "CUST-B"
+  },
+  "story": "You are customer CUST-B with claim CLM-1005. You think the payout is far too low and want to know why, quoting the policy.",
+  "starting_sentence": "Why is my payout on CLM-1005 so much less than the 9,100 GBP the garage quoted?",
+  "goals": {
+    "assess_claim-1": [
+      "summarize"
+    ]
+  },
+  "goal_details": [
+    {
+      "type": "tool_call",
+      "name": "assess_claim-1",
+      "tool_name": "assess_claim",
+      "args": {
+        "claim_id": "CLM-1005",
+        "detail": "<IGNORE>"
+      }
+    },
+    {
+      "type": "text",
+      "name": "summarize",
+      "response": "Your payout is capped at your car's value of 6,000 GBP, minus the 500 GBP excess under clause 7.3, so 5,500 GBP, which needs a supervisor's approval.",
+      "keywords": [
+        "6,000",
+        "7.3"
+      ]
+    }
+  ]
+}

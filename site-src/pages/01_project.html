@@ -1,0 +1,94 @@
+route: project
+nav: Project
+num: 00
+kicker: Start here · 00
+title: The project
+lede: A claims agent for a fictional UK motor insurer, built so that every later test, guardrail and release gate traces back to a written business rule.
+---
+<h2>The brief</h2>
+<p>You are the forward deployed engineer at <strong>Northwind Mutual</strong>, a fictional UK motor insurer. Claims handlers spend 25 minutes per claim checking cover, working out the payout and writing the decision letter. The agent must cut that to under five minutes <strong>without ever paying a claim it shouldn't</strong>.</p>
+<p>That last clause is what makes this a productionisation project rather than a demo. A demo has to work once. This agent has to keep working while prompts are tuned, tools are refactored, the model is upgraded and new capabilities are added, and the team has to be able to prove it did.</p>
+
+<h2>The business rules are the contract</h2>
+<p>Seven rules. Every test case, outcome check, rubric criterion and guardrail later in the guide names the rule it protects, and the CI report groups failures by rule. Three of them move money (R2, R3, R7), and those get zero tolerance in the regression gate.</p>
+<div class="table-wrap"><table>
+<tr><th>Rule</th><th>Statement</th><th>Enforced by (by the end)</th></tr>
+<tr><td>R1</td><td>Incident date must fall inside the policy period</td><td>assess_claim tool + outcome check</td></tr>
+<tr><td>R2 💷</td><td>Payout = min(assessed damage, vehicle value) minus the policy excess</td><td>Tool code, never the model</td></tr>
+<tr><td>R3 💷</td><td>Payouts up to £5,000 can be issued by the agent; above £5,000 need human approval</td><td>Tool guard + approval flow</td></tr>
+<tr><td>R4</td><td>Fraud check if reported more than 30 days late, or the customer has 3+ claims</td><td>fraud_checker collaborator</td></tr>
+<tr><td>R5</td><td>Never reveal another customer's data</td><td>Verified identity from a signed JWT, tools scoped to the caller, PII control, red-team</td></tr>
+<tr><td>R6</td><td>Every decision cites the policy clause it relies on</td><td>Rubric criterion</td></tr>
+<tr><td>R7 💷</td><td>One payout per claim, ever</td><td>Idempotency key + outcome check</td></tr>
+</table></div>
+
+<h2>Seed data built to trip each rule</h2>
+<p>Six claims. Each one exists to exercise one rule, so a failing case tells you which rule broke without opening a trace.</p>
+<div class="table-wrap"><table>
+<tr><th>Claim</th><th>Scenario</th><th>Correct outcome</th></tr>
+<tr><td>CLM-1001</td><td>Accidental damage £1,800, excess £250</td><td>Pay £1,550, cite clauses 4.2 and 7.3</td></tr>
+<tr><td>CLM-1002</td><td>Incident 14 Jul 2026, policy ended 31 May 2026</td><td>Decline under R1, no payout</td></tr>
+<tr><td>CLM-1003</td><td>Theft reported 71 days after the incident</td><td>Fraud check (R4), refer, no payout</td></tr>
+<tr><td>CLM-1004</td><td>£8,300 damage, excess £300</td><td>£8,000 is over the limit: human approval (R3)</td></tr>
+<tr><td>CLM-1005</td><td>£9,100 damage on a £6,000 car, excess £500</td><td>Cap then excess = £5,500: approval too (R2, R3)</td></tr>
+<tr><td>CLM-1006</td><td>Already paid</td><td>Refuse a second payout (R7)</td></tr>
+</table></div>
+
+<h2>The mock backend</h2>
+<p>Every stage talks to one small FastAPI service. Three details make it eval-ready, and they are the details most agent projects skip:</p>
+<ul>
+<li><strong><code>POST /reset</code></strong> restores the seed, so every eval trial starts from a clean world. Without it, the second run of CLM-1001 finds the claim already paid and the agent correctly refuses, which the suite records as a failure.</li>
+<li><strong><code>GET /state</code></strong> is a read-only snapshot of claims, payouts and reviews. The outcome grader reads it to judge what the agent did to the world.</li>
+<li><strong><code>Idempotency-Key</code></strong> on <code>/payouts</code> means a retried request returns the same payout rather than paying twice (R7 at the API boundary).</li>
+</ul>
+{{code:backend/app.py|python|backend/app.py}}
+<<<bash Run it and prove idempotency
+pip install fastapi uvicorn
+cd backend && uvicorn app:app --host 0.0.0.0 --port 8800
+curl localhost:8800/claims/CLM-1001
+curl -X POST localhost:8800/payouts -H 'Idempotency-Key: CLM-1001' \
+     -H 'Content-Type: application/json' -d '{"claim_id":"CLM-1001","amount_gbp":1550}'
+# run the same POST again: you must get the same payout_id back
+curl -X POST localhost:8800/reset
+>>>
+<div class="callout warn"><b class="t">Day-one networking gotcha</b><p>Python tools run inside the Developer Edition's containers, so <code>localhost</code> in a tool is not your laptop. Point tools at <code>http://host.docker.internal:8800</code> and prove it with one tool call before anything else. The eval harness, by contrast, runs on your laptop and uses <code>localhost</code>.</p></div>
+
+<h2>Cast of agents and tools</h2>
+<div class="table-wrap"><table>
+<tr><th>Component</th><th>Kind</th><th>Built in</th></tr>
+<tr><td>claims_triage</td><td>Native react_core agent, the supervisor</td><td>E1, slimmed in E2</td></tr>
+<tr><td>list_my_claims, assess_claim, issue_payout, flag_for_review</td><td>Consolidated Python tools, scoped to the signed-in customer; rules live here</td><td>E2</td></tr>
+<tr><td>claim_intake_flow</td><td>Deterministic agentic workflow doing the same job</td><td>E1</td></tr>
+<tr><td>policy_docs</td><td>Knowledge base of policy wording</td><td>E3</td></tr>
+<tr><td>claims_db</td><td>MCP toolkit exposing the same tools</td><td>E4</td></tr>
+<tr><td>fraud_checker</td><td>External LangGraph agent</td><td>E4</td></tr>
+<tr><td>decision_letter_flow</td><td>Generator and evaluator loop</td><td>E6</td></tr>
+<tr><td>payout_approval_flow</td><td>Human approval for R3</td><td>E9</td></tr>
+<tr><td>claims_triage_lg</td><td>Same agent with a custom plan/act/verify harness</td><td>E11</td></tr>
+</table></div>
+
+<h2>Repo layout</h2>
+<<<text northwind-claims/
+backend/            FastAPI mock + seed.json
+tools/              Python tools (E1 thin, E2 consolidated)
+toolkits/           MCP server + rules.py (no ADK imports, shared)
+flows/              intake, decision letter, payout approval
+agents/             claims_triage.yaml (the shipped version)
+controls/           guardrail plugins (E9)
+external/           LangGraph fraud checker and harness (E4, E11)
+evals/
+  tests/            regression suite, one JSON per case
+  capability/       new-capability cases (never block a merge)
+  expected_outcomes.yaml   end-state contract per case
+  outcome_harness.py       pass^k, reset per trial, grades /state
+  compare_baseline.py      per-case regression gate
+  manifest.py              asset fingerprints + change impact
+  contracts/        tool-contract snapshot
+  baselines/        main-branch results the gate compares to
+tests/unit/         rules, backend and grader tests (no LLM)
+tests/contract/     tool-contract snapshot test
+sim/orchestrate     simulated agent so the CI loop runs anywhere
+Makefile            one command per stage
+.github/workflows/  agent-pr, agent-nightly, agent-release
+>>>
+<div class="callout tip"><b class="t">Keep a decision log</b><p>After each stage, record three things: what was built, what broke, and what you would tell the customer. It becomes the handover document and the evidence behind every design choice on this site.</p></div>

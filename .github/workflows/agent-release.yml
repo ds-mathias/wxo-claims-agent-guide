@@ -1,0 +1,36 @@
+# Tag v* to release: import to the tenant's draft environment, re-run the gate there,
+# wait for a named human (GitHub environment protection), then promote to live.
+name: agent-release
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  draft-eval:
+    runs-on: self-hosted
+    concurrency: { group: agent-eval, cancel-in-progress: false }
+    env:
+      WO_INSTANCE_URL: ${{ secrets.WO_INSTANCE_URL }}
+      WO_API_KEY: ${{ secrets.WO_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
+      - run: |
+          orchestrate env add -n trial -u "$WO_INSTANCE_URL" -t ibm_iam || true
+          orchestrate env activate trial --api-key "$WO_API_KEY"
+      - run: make import ENV=trial          # lands in the draft environment
+      - run: make eval K=5 && make gate      # evaluations run against draft
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-${{ github.ref_name }}
+          path: evals/results/ci
+
+  promote:
+    needs: draft-eval
+    runs-on: self-hosted
+    environment: production                # add required reviewers in repo settings
+    steps:
+      - uses: actions/checkout@v4
+      - run: orchestrate env activate trial --api-key "${{ secrets.WO_API_KEY }}"
+      - run: make deploy

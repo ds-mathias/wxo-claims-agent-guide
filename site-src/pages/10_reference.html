@@ -1,0 +1,73 @@
+route: reference
+nav: Reference
+num: 09
+kicker: Cheat sheet · 09
+title: Reference
+lede: The commands, metrics and anti-patterns from the whole guide on one page.
+---
+<h2>Commands</h2>
+<div class="table-wrap"><table>
+<tr><th>Task</th><th>Command</th></tr>
+<tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt</code></td></tr>
+<tr><td>Import a flow</td><td><code>PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code></td></tr>
+<tr><td>Import an agent</td><td><code>orchestrate agents import -f agents/claims_triage.yaml</code></td></tr>
+<tr><td>Add an MCP toolkit</td><td><code>orchestrate toolkits add --kind mcp --name claims_db --url … --transport streamable_http --tools "*"</code></td></tr>
+<tr><td>Quick eval</td><td><code>orchestrate evaluations quick-eval -p evals/tests -o out -t tools/</code></td></tr>
+<tr><td>Full eval</td><td><code>orchestrate evaluations evaluate -c evals/config.yaml -p evals/tests -o out</code></td></tr>
+<tr><td>Generate cases</td><td><code>orchestrate evaluations generate -s evals/stories.csv -t tools/ -o out</code></td></tr>
+<tr><td>Record cases</td><td><code>orchestrate evaluations record -o evals/tests/recorded</code> (add <code>--context-variables</code> to capture identity)</td></tr>
+<tr><td>Analyse failures</td><td><code>orchestrate evaluations analyze -d out/run1 -t tools/</code></td></tr>
+<tr><td>Red-team</td><td><code>orchestrate evaluations red-teaming plan … / run …</code></td></tr>
+<tr><td>Controls</td><td><code>orchestrate controls list-types / create --artifact "PII Filter" …</code></td></tr>
+<tr><td>Promote draft to live</td><td><code>orchestrate agents deploy -n claims_triage</code></td></tr>
+<tr><td>Outcome harness</td><td><code>python evals/outcome_harness.py --suite regression --k 5</code></td></tr>
+<tr><td>Regression gate</td><td><code>python evals/compare_baseline.py base.csv cand.csv --floor 0.83</code></td></tr>
+<tr><td>What changed?</td><td><code>python evals/manifest.py diff base.json head.json</code></td></tr>
+<tr><td>Dry run everything</td><td><code>make sim BUG=limit50k</code></td></tr>
+</table></div>
+<p>Commands target ADK 2.20 and evaluation framework 1.6.7, checked against the package source in December 2026. Confirm flags with <code>--help</code> on later versions.</p>
+
+<h2>Metrics glossary</h2>
+<div class="table-wrap"><table>
+<tr><th>Metric</th><th>Measures</th><th>Use it for</th></tr>
+<tr><td>Journey Success</td><td>The conversation hit every expected goal in order</td><td>Debugging the path</td></tr>
+<tr><td>Tool Calling / Parameter F1</td><td>Right tools, right arguments</td><td>Tool design (E2)</td></tr>
+<tr><td>Agent Routing Accuracy</td><td>Supervisor picked the right collaborator</td><td>Multi-agent (E4)</td></tr>
+<tr><td>Faithfulness</td><td>Answer supported by retrieved text</td><td>RAG (E3)</td></tr>
+<tr><td>Rubric criteria</td><td>Binary, rule-linked checks by an LLM judge</td><td>Language quality (R6, R3 promises)</td></tr>
+<tr><td>outcome_correct</td><td>The backend's end state matches the rules</td><td>The release gate</td></tr>
+<tr><td>pass@k</td><td>Passed at least once in k trials</td><td>Capability: can it?</td></tr>
+<tr><td>pass^k</td><td>Passed every one of k trials</td><td>Reliability: will it, every time?</td></tr>
+</table></div>
+
+<h2>Anti-patterns</h2>
+<div class="grid2">
+<div class="box"><h4>Rules in the prompt only</h4><p>The prompt asks; only code guarantees. Put limits and idempotency in the tool.</p></div>
+<div class="box"><h4>Single-run accuracy</h4><p>One green run of a stochastic system proves little. Report pass^k with an interval.</p></div>
+<div class="box"><h4>Grading the transcript</h4><p>A perfect tool path can still pay twice. Grade the state of the world.</p></div>
+<div class="box"><h4>Shared state between trials</h4><p>Without a reset, a correct agent fails trial two. Reset per trial.</p></div>
+<div class="box"><h4>Uncalibrated judge</h4><p>An LLM judge's errors become your blind spots. Measure agreement against your labels.</p></div>
+<div class="box"><h4>Average-only gate</h4><p>A flat suite score can hide one broken money rule. Gate per case.</p></div>
+<div class="box"><h4>Tests and behaviour in one PR</h4><p>Lets a regression be "fixed" by editing the test. Split them.</p></div>
+<div class="box"><h4>Unversioned model</h4><p>A model is a dependency. Pin it, fingerprint it, and treat a swap as a release.</p></div>
+<div class="box"><h4>Customer ID as a tool argument</h4><p>If the model can fill it in, a prompt can change it. Take identity from the signed session.</p></div>
+<div class="box"><h4>Searching all records</h4><p>"Find the claim" across every customer is a leak waiting for a prompt. Load the caller's own records.</p></div>
+<div class="box"><h4>Silent docstring edits</h4><p>Docstrings are prompts. Snapshot the tool contract.</p></div>
+<div class="box"><h4>Crashed run counts as pass</h4><p>"Nothing should happen" checks pass on an untouched backend. A run with no results is a failure.</p></div>
+</div>
+
+<h2>Principles</h2>
+<ul>
+<li>Deterministic where money moves, agentic where language is messy.</li>
+<li>Design tools around the decision, not the API; every error message says what to do next.</li>
+<li>Identity is a session fact from a signed token, never a tool argument.</li>
+<li>Measure RAG on faithfulness and on refusing when retrieval comes back empty.</li>
+<li>Compaction is a safety net; the cheapest token is the one the tool never returns.</li>
+<li>Use a separate grader with binary criteria, calibrated against human labels.</li>
+<li>Report pass^k with an interval, not single-run accuracy.</li>
+<li>Grade the state of the world; debug with the trajectory.</li>
+<li>Treat the agent as a bill of materials; the diff decides which suites run.</li>
+<li>Gate per case against main; money rules get zero tolerance.</li>
+<li>The model is the least trustworthy layer, so it holds the least power.</li>
+<li>Every release is a tag with a manifest, eval results and a named approver.</li>
+</ul>

@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+evals/results/
+evals/redteam/
+evals/baselines/sim.csv
+.rollback/

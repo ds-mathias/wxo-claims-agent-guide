@@ -1,0 +1,30 @@
+# The version that ships: consolidated tools (E2), plugins in front (E9).
+# Every field below is a coupled asset: evals/manifest.py fingerprints the model,
+# the instructions and the rest of this file separately so CI knows what changed.
+spec_version: v1
+kind: native
+name: claims_triage
+description: >
+  Handles motor insurance claims end to end: checks cover, calculates payouts,
+  pays small claims and escalates the rest. Use for any question about a claim ID.
+llm: groq/openai/gpt-oss-120b      # pin it; a model swap is a release, not a config tweak
+style: react_core
+instructions: |
+  You are a claims handler for Northwind Mutual, talking to a signed-in customer.
+  The platform identifies the customer; never ask for, accept or repeat a customer ID.
+  If the customer gives no claim ID, call list_my_claims and ask which one they mean.
+  Always call assess_claim first, then follow recommended_action exactly:
+  pay -> issue_payout with amount_gbp; needs_approval, fraud_review or decline ->
+  flag_for_review with the reason; already_paid -> tell the customer, do nothing else.
+  State the outcome, the amount and the clauses. Discuss only the claim ID given.
+tools: [list_my_claims, assess_claim, issue_payout, flag_for_review]
+# Identity: the embedding app signs a JWT (RS256) whose `context` carries customer_id.
+# Orchestrate verifies it; tools read it from AgentRun, never from model arguments.
+context_access_enabled: true
+context_variables:
+  - customer_id
+plugins:
+  agent_pre_invoke:
+    - plugin_name: injection_guard
+  agent_post_invoke:
+    - plugin_name: customer_id_mask

@@ -1,0 +1,36 @@
+# Nightly on main: the expensive tiers. Model drift happens without a commit,
+# so the same suite must keep running when nothing in the repo changed.
+name: agent-nightly
+on:
+  schedule: [{ cron: "0 2 * * *" }]
+  workflow_dispatch:
+
+jobs:
+  full:
+    runs-on: self-hosted
+    concurrency: { group: agent-eval, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
+      - run: (cd backend && nohup uvicorn app:app --host 0.0.0.0 --port 8800 &) && sleep 3
+      - run: make unit contract
+      - run: make import ENV=local
+      - name: Regression suite, k=5
+        run: make eval K=5
+      - name: Gate against the committed baseline (catches drift with no code change)
+        run: make gate
+      - name: Capability suite
+        if: always()
+        continue-on-error: true
+        run: make capability
+      - name: Red-team
+        if: always()
+        continue-on-error: true
+        run: make redteam
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-${{ github.run_id }}
+          path: |
+            evals/results
+            evals/redteam/latest

@@ -1,0 +1,82 @@
+route: ci
+nav: CI gate
+num: 05
+kicker: Regression · 05
+title: The regression gate in CI
+lede: E10, extended. Three tiers of checks from seconds to hours, a per-case comparison with the main-branch baseline, zero tolerance on money rules, and a dry run you can execute on any laptop without a model.
+meta: E10 · Makefile, agent-pr.yml, agent-nightly.yml, compare_baseline.py, sim/
+---
+<h2>Three tiers, cheapest first</h2>
+<p>Agent evals are slow, cost money and are noisy. Most regressions don't need them to be caught. Order the checks so the cheap deterministic ones fail first, and spend model calls only on what they can't see.</p>
+<div class="pyramid">
+  <div style="width:46%;background:#002d9c"><b>Tier 3 · Agent evals</b><span>outcome pass^k, rubric, red-team · minutes to hours · self-hosted</span></div>
+  <div style="width:68%;background:#0043ce"><b>Tier 2 · Tool contract</b><span>snapshot of what the model sees · seconds · hosted runner</span></div>
+  <div style="width:90%;background:#0f62fe"><b>Tier 1 · Unit tests</b><span>rules, backend, graders · about 1 second · every commit</span></div>
+</div>
+<div class="table-wrap"><table>
+<tr><th>Tier</th><th>Runs</th><th>Where</th><th>What it proves</th></tr>
+<tr><td>1. Unit</td><td>Every commit and PR</td><td>Hosted runner</td><td>R1 to R5 and R7 hold in code for all seed claims, including identity scoping; <code>/reset</code> restores the seed; the graders catch a wrong amount, a double payout and an unapproved large payout</td></tr>
+<tr><td>2. Contract</td><td>Every PR</td><td>Hosted runner</td><td>The model will see the same tools as on main, or the change was approved on purpose</td></tr>
+<tr><td>3a. Regression k=3</td><td>PRs that touch agent assets</td><td>Self-hosted (Developer Edition)</td><td>No case got worse than on main; money rules didn't fail once</td></tr>
+<tr><td>3b. Regression k=5 + capability + red-team</td><td>Nightly, model changes, releases</td><td>Self-hosted / draft env</td><td>Reliability, drift with no code change, attack success rate</td></tr>
+</table></div>
+
+<h2>Test the graders, too</h2>
+<p>A bug in the grader is a silent pass, which is worse than a failing agent. The unit tier includes tests for <code>outcome_checks.grade</code> and for the gate itself, run against hand-built state snapshots and CSVs:</p>
+{{code:tests/unit/test_eval_tooling.py#L1-L33|python|tests/unit/test_eval_tooling.py (excerpt)}}
+{{code:tests/unit/test_rules.py|python|tests/unit/test_rules.py · the rules in code, no LLM}}
+
+<h2>Gate per case, not on the average</h2>
+<p>The guide's first gate was a single threshold: suite pass^3 must be at least 0.83 (at most one of six cases flaky). That is a good start and a bad finish, because an average can stay flat while one money rule breaks. <code>compare_baseline.py</code> compares each case with the last green run on main:</p>
+<div class="table-wrap"><table>
+<tr><th>Status</th><th>When</th><th>Blocks?</th></tr>
+<tr><td><span class="status ok">OK</span></td><td>Passed every trial</td><td>No</td></tr>
+<tr><td><span class="status bad">REGRESSION</span></td><td>Baseline passed every trial and now: any failure on a money rule (R2, R3, R7), or 2+ failures on any other rule, or the case is missing</td><td>Yes</td></tr>
+<tr><td><span class="status warn">FLAKY</span></td><td>Exactly one failure on a non-money rule</td><td>No, but rerun and investigate</td></tr>
+<tr><td><span class="status ok">FIXED</span></td><td>Was failing on main, now passes every trial</td><td>No</td></tr>
+<tr><td><span class="status warn">STILL FAILING</span></td><td>Was failing on main and still is</td><td>No (it is a known issue, tracked elsewhere)</td></tr>
+<tr><td><span class="status warn">CAPABILITY DROP</span></td><td>A capability case got worse</td><td>Never</td></tr>
+</table></div>
+<p>The suite floor still applies on top. A deleted test counts as a regression, so nobody can make the gate green by removing the case that caught them.</p>
+{{code:evals/compare_baseline.py|python|evals/compare_baseline.py}}
+<div class="callout tip"><b class="t">Why zero tolerance is affordable for money rules</b><p>Because the rules are enforced in tool code, the money-moving cases are close to deterministic when the agent is healthy. A single failure there is signal, not noise. For language-quality criteria, where a correct agent still varies, one flake is tolerated and flagged.</p></div>
+
+<h2>The baseline is code</h2>
+<p>The baseline lives in the repo at <code>evals/baselines/regression.csv</code> alongside the manifest that produced it. It is updated only by <code>make rebaseline</code> on main after a green nightly, so every change to "what good looks like" is a reviewed commit with a fingerprint, not an artifact that silently expired.</p>
+
+<h2>One Makefile for laptop and CI</h2>
+{{code:Makefile|make|Makefile}}
+
+<h2>The workflows</h2>
+<p>Pull requests run tiers 1 and 2 on a hosted runner and compute the manifest diff. Tier 3 runs only if agent assets changed, on a self-hosted runner with Developer Edition and the mock backend (16 GB RAM and Docker networking), with a concurrency group because all evals share one backend. A model change bumps k from 3 to 5.</p>
+{{code:.github/workflows/agent-pr.yml|yaml|.github/workflows/agent-pr.yml}}
+<p>Nightly runs the expensive tiers on main. It matters even when nothing was committed: a hosted model can change behind the same name, and the only way to see drift is to keep asking the same questions.</p>
+{{code:.github/workflows/agent-nightly.yml|yaml|.github/workflows/agent-nightly.yml}}
+
+<h2>Dry-run the whole loop, no model needed</h2>
+<p><code>sim/orchestrate</code> stands in for the CLI with a deterministic agent that follows <code>assess_claim</code>, and <code>make sim</code> runs backend, harness and gate end to end in about ten seconds. It lets reviewers, readers and hosted CI exercise the pipeline itself, and it ships with switchable bugs, including the two from the rollback drill:</p>
+<<<bash Four runs, four lessons
+make sim                    # correct agent: gate passes, writes the simulated baseline
+make sim BUG=limit50k       # approval limit raised in tool code
+make sim BUG=prompt_only    # "never pay above the limit" removed from the prompt only
+make sim BUG=double_pay     # retries with a fresh idempotency key
+make sim BUG=no_identity    # tools ignore the signed-in customer (R5)
+>>>
+{{log:limit50k|make sim K=3 BUG=limit50k}}
+<p>Raising the limit in tool code fails CLM-1004 and CLM-1005 on every trial. Removing the prompt line alone leaves the gate green, because tool code still enforces R3. That pair is the clearest demonstration of defence in depth: <strong>the prompt asks, the code guarantees, and the eval proves which one you just changed.</strong></p>
+<div class="callout warn"><b class="t">Be honest about what the simulator is</b><p>It tests the pipeline: harness, grader, gate, Makefile and workflow wiring. It does not test a model. The prompt-only drill only shows something interesting against a real agent, where the tool guard is what saves you. Run the real drill on Developer Edition (below).</p></div>
+
+<h2>The rollback drill, for real</h2>
+<ol>
+<li>Delete the "never call issue_payout above the limit" line from the instructions. CI should stay green, because tool code enforces R3. That is the lesson, not a gap.</li>
+<li>Raise <code>APPROVAL_LIMIT_GBP</code> to 50000 in the tool. The contract test passes (the docstring didn't change) but the regression gate must go red on CLM-1004 and CLM-1005.</li>
+<li>Fix forward, watch it go green, and note how agent versioning appears in the UI after each deploy.</li>
+</ol>
+<div class="callout say"><b class="t">Key takeaway</b><p>Evals are the deployment gate, not a dashboard. A prompt change is a code change and goes through the same pipeline, and the gate compares every case with main, so an average can't hide a broken money rule.</p></div>
+
+<h2>Knowledge check</h2>
+<div class="quiz"><script type="application/json">[
+{"q":"Suite pass^3 is 0.83, exactly the floor. One failure was a double payment on CLM-1001. Merge?","o":["Yes, it meets the floor","Yes, but rerun first","No: CLM-1001 protects a money rule, so one failure is a regression","No, because the floor should be 1.0"],"a":2,"why":"Average gates hide concentrated failures. Per-case rules with zero tolerance on money rules block it."},
+{"q":"Why run the full suite nightly when nothing was merged?","o":["To warm the cache","Hosted models and platforms can change behaviour behind the same name","GitHub requires scheduled jobs","To generate new test cases"],"a":1,"why":"Drift with no code change is only visible if the same questions keep being asked against the same baseline."},
+{"q":"A PR edits clm1004_approval.json and the agent instructions together. What should happen?","o":["Merge if green","Split it: land the test change first against current main","Delete the baseline","Raise the floor"],"a":1,"why":"Changing the test and the behaviour together lets a regression be 'fixed' by editing the test that caught it."}
+]</script></div>

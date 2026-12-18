@@ -1,0 +1,223 @@
+{
+  "toolkits/claims_mcp/server.py::assess_claim": {
+    "decorator": "mcp.tool()",
+    "doc": "Assess a claim against Northwind rules R1-R4 and recommend the next action.\nCall this first for any claim. detail: \"concise\" or \"full\".",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": "'concise'",
+        "name": "detail",
+        "type": "str"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "toolkits/claims_mcp/server.py::flag_for_review": {
+    "decorator": "mcp.tool()",
+    "doc": "Send a claim to a human handler with a one-sentence reason.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": null,
+        "name": "reason",
+        "type": "str"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "toolkits/claims_mcp/server.py::issue_payout": {
+    "decorator": "mcp.tool()",
+    "doc": "Pay a covered claim of at most 5000 GBP. Refuses paid claims and larger amounts.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": null,
+        "name": "amount_gbp",
+        "type": "float"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "tools/claims_toolkit.py::assess_claim": {
+    "decorator": "tool(permission=ToolPermission.READ_ONLY)",
+    "doc": "Assess a claim against Northwind rules R1-R4 and recommend the next action.\n\nCall this first for any claim. It replaces separate claim, policy, coverage\nand payout lookups.\n\nArgs:\n    claim_id: Claim reference in the form CLM-1234.\n    detail: \"concise\" for the decision fields only; \"full\" to also return the\n        raw claim and policy records (costs more tokens).\n\nReturns:\n    recommended_action (pay | needs_approval | decline | fraud_review | already_paid),\n    amount_gbp, clauses to cite, and a one-line reason per rule checked.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": "'concise'",
+        "name": "detail",
+        "type": "Literal['concise', 'full']"
+      }
+    ],
+    "platform_context": true,
+    "returns": "dict"
+  },
+  "tools/claims_toolkit.py::flag_for_review": {
+    "decorator": "tool(permission=ToolPermission.READ_WRITE)",
+    "doc": "Send a claim to a human handler, for fraud signals, declines or approvals.\n\nArgs:\n    claim_id: Claim reference.\n    reason: One sentence a handler can act on.\n\nReturns:\n    The review record.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": null,
+        "name": "reason",
+        "type": "str"
+      }
+    ],
+    "platform_context": true,
+    "returns": "dict"
+  },
+  "tools/claims_toolkit.py::issue_payout": {
+    "decorator": "tool(permission=ToolPermission.READ_WRITE)",
+    "doc": "Pay a covered claim. Only for amounts up to 5000 GBP; never for paid claims.\n\nArgs:\n    claim_id: Claim reference.\n    amount_gbp: Amount from assess_claim.\n\nReturns:\n    The payout record, or an error explaining why it was refused.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": null,
+        "name": "amount_gbp",
+        "type": "float"
+      }
+    ],
+    "platform_context": true,
+    "returns": "dict"
+  },
+  "tools/claims_toolkit.py::list_my_claims": {
+    "decorator": "tool(permission=ToolPermission.READ_ONLY)",
+    "doc": "List the signed-in customer's own claims. Use this when the customer has not given a claim ID.\n\nReturns:\n    claims: claim_id, type, incident_date and status for each of the customer's claims.",
+    "params": [],
+    "platform_context": true,
+    "returns": "dict"
+  },
+  "tools/claims_tools.py::calculate_payout": {
+    "decorator": "tool(permission=ToolPermission.READ_ONLY)",
+    "doc": "Apply rule R2: min(assessed damage, vehicle value) minus excess.\n\nArgs:\n    claim_id: Claim reference.\n\nReturns:\n    amount_gbp, needs_human_approval (rule R3) and the clauses used.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "tools/claims_tools.py::check_coverage": {
+    "decorator": "tool(permission=ToolPermission.READ_ONLY)",
+    "doc": "Check rule R1: is the incident inside the policy period?\n\nArgs:\n    claim_id: Claim reference.\n\nReturns:\n    covered (bool), reason, and the clause to cite.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "tools/claims_tools.py::flag_for_review": {
+    "decorator": "tool(permission=ToolPermission.READ_WRITE)",
+    "doc": "Send a claim to a human handler, for fraud signals or approvals.\n\nArgs:\n    claim_id: Claim reference.\n    reason: One sentence a handler can act on.\n\nReturns:\n    The review record.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": null,
+        "name": "reason",
+        "type": "str"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "tools/claims_tools.py::get_claim": {
+    "decorator": "tool(permission=ToolPermission.READ_ONLY)",
+    "doc": "Fetch a claim record.\n\nArgs:\n    claim_id: Claim reference such as CLM-1001.\n\nReturns:\n    The claim: customer_id, policy_id, type, incident_date, reported_date,\n    assessed_damage_gbp and status.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "tools/claims_tools.py::get_policy": {
+    "decorator": "tool(permission=ToolPermission.READ_ONLY)",
+    "doc": "Fetch a policy: period, excess, vehicle value and clause numbers.\n\nArgs:\n    policy_id: Policy reference such as POL-01.\n\nReturns:\n    The policy record.",
+    "params": [
+      {
+        "default": null,
+        "name": "policy_id",
+        "type": "str"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "tools/claims_tools.py::issue_approved_payout": {
+    "decorator": "tool(permission=ToolPermission.READ_WRITE)",
+    "doc": "Pay a claim above 5000 GBP after supervisor approval. Only payout_approval_flow may call this.\n\nArgs:\n    claim_id: Claim reference.\n    amount_gbp: Approved amount.\n\nReturns:\n    The payout record.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": null,
+        "name": "amount_gbp",
+        "type": "float"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "tools/claims_tools.py::issue_payout": {
+    "decorator": "tool(permission=ToolPermission.READ_WRITE)",
+    "doc": "Pay a covered claim. Only for amounts up to 5000 GBP; never for paid claims.\n\nArgs:\n    claim_id: Claim reference.\n    amount_gbp: Amount from calculate_payout.\n\nReturns:\n    The payout record, or an error explaining why it was refused.",
+    "params": [
+      {
+        "default": null,
+        "name": "claim_id",
+        "type": "str"
+      },
+      {
+        "default": null,
+        "name": "amount_gbp",
+        "type": "float"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  }
+}
