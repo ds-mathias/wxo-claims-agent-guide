@@ -3,7 +3,7 @@
 A production claims agent on **watsonx Orchestrate**, built around one question:
 *how do you add new capability without regressing the tasks the agent already does?*
 
-**Read the guide:** https://YOUR-USERNAME.github.io/claims-agent-in-production/
+**Read the guide:** https://ds-mathias.github.io/wxo-claims-agent-guide/
 
 Agents, prompts, models, tools, flows, knowledge and guardrails are tightly coupled.
 This repo treats them as a bill of materials and gates every change on an
