@@ -10,8 +10,8 @@ ROOT = os.path.dirname(HERE)
 
 CONFIG = {   # edit these three before publishing
     "AUTHOR": "Mathias Dsouza",
-    "REPO_URL": "https://github.com/YOUR-USERNAME/claims-agent-in-production",
-    "LINKEDIN_URL": "https://www.linkedin.com/in/YOUR-PROFILE",
+    "REPO_URL": "https://github.com/ds-mathias/wxo-claims-agent-guide",
+    "LINKEDIN_URL": "https://www.linkedin.com/in/mathiasdsouza/",
     "SITE_TITLE": "Ship agents without regressions · a watsonx Orchestrate field guide",
     "SITE_DESC": "Evals, regression gating in CI and productionisation for a claims agent on watsonx Orchestrate: pass^k, outcome grading, tool-contract snapshots and per-case regression gates.",
 }
