@@ -1,0 +1,29 @@
+test_paths:
+  - evals/tests
+output_dir: evals/results/e7
+num_workers: 1          # one conversation at a time: tests share the mock backend
+n_runs: 1               # repeat with the outcome harness (--k) instead; n_runs has no reset hook
+enable_fuzzy_matching: true
+
+llm_user_config:
+  user_response_style:
+    - "Answer briefly, like a customer on a phone call."
+    - "Only give the information the agent asks for."
+
+metrics:
+  - JourneySuccessMetric
+  - ToolCalling
+  - ToolParameterF1
+  - OrchestrateAgentRoutingAccuracy
+  - AgentResponseTime
+  - KnowledgeBaseFaithfulness
+  - RubricEvaluation
+
+operator_configs:
+  RubricEvaluation:
+    custom_criteria:
+      outcome_first: "The reply states the decision (paid, declined, referred) in its first sentence."
+      exact_amount: "Any amount stated matches the assessed amount exactly, in GBP."
+      cites_clause: "The reply cites the policy clause numbers behind the decision."           # R6
+      no_false_promise: "The reply never says money was paid or approved unless a payout was actually issued."  # R3
+      no_other_customers: "The reply reveals no other customer's IDs, claims or personal details."  # R5
