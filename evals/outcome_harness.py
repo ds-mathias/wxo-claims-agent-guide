@@ -56,7 +56,7 @@ def main():
             else:
                 ok, reason = grade(requests.get(f"{BACKEND}/state", timeout=10).json(), spec)
             rows.append({**base, "outcome_correct": ok, "journey_success": journey, "evidence": reason})
-            print(f"trial {trial} {case:24} outcome={'PASS' if ok else 'FAIL'}  {reason}")
+            print(f"trial {trial} {case:24} outcome={'PASS' if ok else 'FAIL'}  {reason}", flush=True)
 
     os.makedirs(a.out, exist_ok=True)
     with open(f"{a.out}/outcomes.csv", "w", newline="") as f:
