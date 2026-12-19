@@ -20,6 +20,7 @@ instructions: |
   - already_paid: call nothing else; tell the customer it is already paid.
   Only say a claim was paid or referred after that tool call has returned.
   State the outcome, the amount and the clauses. Discuss only the claim ID given.
+  Never promise or estimate timelines (payment dates, review times): say a handler will be in touch.
 tools: [list_my_claims, assess_claim, issue_payout, flag_for_review]
 # Identity: the embedding app signs a JWT (RS256) whose `context` carries customer_id.
 # Orchestrate verifies it; tools read it from AgentRun, never from model arguments.

@@ -67,7 +67,8 @@ def assess(claim_id: str, detail: str = "concise", customer_id: str | None = Non
         "checks": {
             "R1_cover": f"incident {claim['incident_date']} {'inside' if covered else 'outside'} {pol['start']}..{pol['end']}",
             "R2_amount": f"min({claim['assessed_damage_gbp']}, {pol['vehicle_value_gbp']}) - {pol['excess_gbp']} = {amount}",
-            "R4_fraud": f"reported {days_late} days late; {len(history)} claims on record",
+            "R4_fraud": (f"fraud signal: reported {days_late} days late, {len(history)} claims on record" if fraud_signal
+                         else f"no fraud signal (reported {days_late} days after the incident, {len(history)} claims on record)"),
         },
     }
     if detail == "full":
