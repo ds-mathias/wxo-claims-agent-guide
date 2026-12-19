@@ -8,3 +8,4 @@ evals/baselines/sim.csv
 .env
 .env.*
 !.env.example
+.DS_Store
