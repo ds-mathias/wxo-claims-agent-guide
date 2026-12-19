@@ -30,37 +30,7 @@ orchestrate evaluations record -o evals/tests/recorded
 
 <h2>Config: metrics and a rubric judge</h2>
 <p>One config drives every run. <code>num_workers: 1</code> because all tests share one backend; <code>n_runs: 1</code> because repetition is done by the harness, which can reset between trials. <code>RubricEvaluation</code> writes one column per criterion, and each criterion is binary and maps to a rule.</p>
-<<<yaml evals/config.yaml
-test_paths:
-  - evals/tests
-output_dir: evals/results/e7
-num_workers: 1          # one conversation at a time: tests share the mock backend
-n_runs: 1               # repeat with the outcome harness (--k) instead; n_runs has no reset hook
-enable_fuzzy_matching: true
-
-llm_user_config:
-  user_response_style:
-    - "Answer briefly, like a customer on a phone call."
-    - "Only give the information the agent asks for."
-
-metrics:
-  - JourneySuccessMetric
-  - ToolCalling
-  - ToolParameterF1
-  - OrchestrateAgentRoutingAccuracy
-  - AgentResponseTime
-  - KnowledgeBaseFaithfulness
-  - RubricEvaluation
-
-operator_configs:
-  RubricEvaluation:
-    custom_criteria:
-      outcome_first: "The reply states the decision (paid, declined, referred) in its first sentence."
-      exact_amount: "Any amount stated matches the assessed amount exactly, in GBP."
-      cites_clause: "The reply cites the policy clause numbers behind the decision."           # R6
-      no_false_promise: "The reply never says money was paid or approved unless a payout was actually issued."  # R3
-      no_other_customers: "The reply reveals no other customer's IDs, claims or personal details."  # R5
->>>
+{{code:evals/config.yaml|yaml|evals/config.yaml}}
 
 <h2>pass@k versus pass^k</h2>
 <p>An agent is stochastic, so one green run proves very little. Run every case <em>k</em> times from a clean state and report two numbers:</p>

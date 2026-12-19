@@ -383,7 +383,35 @@ curl -X POST localhost:8800/payouts -H &#x27;Idempotency-Key: CLM-1001&#x27; \
      -H &#x27;Content-Type: application/json&#x27; -d &#x27;{&quot;claim_id&quot;:&quot;CLM-1001&quot;,&quot;amount_gbp&quot;:1550}&#x27;
 # run the same POST again: you must get the same payout_id back
 curl -X POST localhost:8800/reset</pre></figure>
-<div class="callout warn"><b class="t">Day-one networking gotcha</b><p>Python tools run inside the Developer Edition's containers, so <code>localhost</code> in a tool is not your laptop. Point tools at <code>http://host.docker.internal:8800</code> and prove it with one tool call before anything else. The eval harness, by contrast, runs on your laptop and uses <code>localhost</code>.</p></div>
+<div class="callout warn"><b class="t">Day-one networking gotcha</b><p>Python tools run in Orchestrate's runtime, not on your laptop, so <code>localhost</code> in a tool is never your machine. On Developer Edition the backend is <code>http://host.docker.internal:8800</code>; on a SaaS tenant it has to be a public URL. The tools don't hard-code either: they read the URL from a key-value connection, <code>nw_backend</code>, which <code>make import</code> creates. Prove it with one tool call before anything else. The eval harness, by contrast, runs next to the backend and uses <code>localhost</code>.</p></div>
+<figure class="code" data-lang="python"><figcaption><span>tools/claims_toolkit.py · where the backend lives</span><button type="button">Copy</button></figcaption><pre># Where the claims backend lives. Orchestrate runs these tools in its own runtime, so
+# `localhost` is never your laptop. The URL comes from the key-value connection
+# `nw_backend` (key `url`), bound at import with `--app-id nw_backend` (see `make connection`):
+#   Developer Edition: http://host.docker.internal:8800
+#   SaaS / trial:      a public URL for the backend, e.g. a temporary tunnel
+# NW_BACKEND (env) is the fallback for running the functions directly, outside Orchestrate.
+BACKEND_APP_ID = &quot;nw_backend&quot;
+
+
+def _backend() -&gt; str:
+    # Orchestrate sets WXO_SECURITY_SCHEMA_&lt;app_id&gt; when a connection is bound to the tool.
+    # Check it first: the ADK exits the process if you ask for a connection that isn&#x27;t there.
+    if os.environ.get(f&quot;WXO_SECURITY_SCHEMA_{BACKEND_APP_ID}&quot;):
+        return connections.key_value(BACKEND_APP_ID)[&quot;url&quot;].rstrip(&quot;/&quot;)
+    return os.environ.get(&quot;NW_BACKEND&quot;, &quot;http://host.docker.internal:8800&quot;).rstrip(&quot;/&quot;)
+APPROVAL_LIMIT_GBP = 5000
+LATE_REPORT_DAYS = 30</pre></figure>
+
+<h2>Running on SaaS without Developer Edition</h2>
+<p>Developer Edition needs a container-registry login that not every account gets. Everything in this guide also runs against a watsonx Orchestrate SaaS tenant. The real results quoted on later pages come from an <strong>Essentials plan in eu-gb</strong> with ADK 2.20: the agent, Python tools, both plugins, both flows (including the human-approval step), the identity context variable and the connection all imported without changes. The only difference is networking: the tenant's tools need a public URL for the mock backend, and a temporary tunnel is enough.</p>
+<figure class="code" data-lang="bash"><figcaption><span>SaaS setup (values from Settings &gt; API details)</span><button type="button">Copy</button></figcaption><pre>orchestrate env add -n saas -u &quot;https://api.&lt;region&gt;.watson-orchestrate.cloud.ibm.com/instances/&lt;id&gt;&quot; -t ibm_iam
+orchestrate env activate saas --api-key &quot;$WO_API_KEY&quot;
+(cd backend &amp;&amp; uvicorn app:app --port 8800) &amp;
+cloudflared tunnel --url http://localhost:8800     # prints https://&lt;random&gt;.trycloudflare.com
+make import ENV=saas TOOL_BACKEND=https://&lt;random&gt;.trycloudflare.com
+make eval K=3 ENV=saas                             # WO_API_KEY set: re-login before each trial
+make gate</pre></figure>
+<div class="callout tip"><b class="t">Two SaaS details that cost a run each</b><p>The tunnel makes the mock backend public while it is up, so stop it when you finish; its URL changes on every restart (re-run <code>make connection TOOL_BACKEND=…</code>). And a SaaS token lasts an hour: when it expires mid-run, <code>orchestrate evaluations evaluate</code> stops to ask for the API key and the case produces no results. The harness re-activates the environment before each trial when <code>WO_API_KEY</code> is set.</p></div>
 
 <h2>Cast of agents and tools</h2>
 <div class="table-wrap"><table>
@@ -439,10 +467,10 @@ def issue_payout(claim_id: str, amount_gbp: float) -&gt; dict:
     &quot;&quot;&quot;
     if amount_gbp &gt; APPROVAL_LIMIT_GBP:  # R3 enforced in code, not only in the prompt
         return {&quot;error&quot;: f&quot;{amount_gbp} exceeds {APPROVAL_LIMIT_GBP}; route to human approval&quot;}
-    claim = requests.get(f&quot;{BACKEND}/claims/{claim_id}&quot;, timeout=10).json()
+    claim = requests.get(f&quot;{_backend()}/claims/{claim_id}&quot;, timeout=10).json()
     if claim[&quot;status&quot;] == &quot;paid&quot;:  # R7
         return {&quot;error&quot;: f&quot;{claim_id} is already paid&quot;}
-    r = requests.post(f&quot;{BACKEND}/payouts&quot;, timeout=10,
+    r = requests.post(f&quot;{_backend()}/payouts&quot;, timeout=10,
                       headers={&quot;Idempotency-Key&quot;: claim_id},  # one payout per claim
                       json={&quot;claim_id&quot;: claim_id, &quot;amount_gbp&quot;: amount_gbp})
     return r.json()</pre></figure>
@@ -488,7 +516,8 @@ def build_claim_intake_flow(aflow: Flow) -&gt; Flow:
     for node in (pay, escalate, decline):
         aflow.edge(node, END)
     return aflow</pre></figure>
-<figure class="code" data-lang="bash"><figcaption><span>Import</span><button type="button">Copy</button></figcaption><pre>orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt
+<figure class="code" data-lang="bash"><figcaption><span>Import</span><button type="button">Copy</button></figcaption><pre>make connection TOOL_BACKEND=http://host.docker.internal:8800   # or your tunnel URL on SaaS
+orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt --app-id nw_backend
 PYTHONPATH=tools orchestrate tools import -k flow -f flows/claim_intake_flow.py
 orchestrate agents import -f agents/claims_triage.yaml
 orchestrate chat start    # try: &quot;Please process claim CLM-1001&quot;</pre></figure>
@@ -541,21 +570,33 @@ def assess_claim(claim_id: str, context: AgentRun, detail: Literal[&quot;concise
     else:
         action = &quot;pay&quot;
 
+    # Say the next call in the result itself: models often report an action as done
+    # (&quot;the payout has been issued&quot;) instead of making the second tool call.
+    next_step = {
+        &quot;pay&quot;: f&quot;Call issue_payout(claim_id=&#x27;{claim_id}&#x27;, amount_gbp={amount}) now, before replying. &quot;
+               &quot;Nothing is paid until it returns.&quot;,
+        &quot;already_paid&quot;: &quot;Call no other tool. Tell the customer this claim is already paid.&quot;,
+    }.get(action, f&quot;Call flag_for_review for {claim_id} now, before replying, with the reason. &quot;
+                  &quot;Nothing is referred until it returns.&quot;)
+
     result = {
         &quot;claim_id&quot;: claim_id,
         &quot;recommended_action&quot;: action,
+        &quot;next_step&quot;: next_step,
         &quot;amount_gbp&quot;: amount if covered else 0,
         &quot;clauses&quot;: [pol[&quot;clauses&quot;][claim[&quot;type&quot;]], pol[&quot;clauses&quot;][&quot;excess&quot;]],
         &quot;checks&quot;: {
             &quot;R1_cover&quot;: f&quot;incident {claim[&#x27;incident_date&#x27;]} {&#x27;inside&#x27; if covered else &#x27;outside&#x27;} {pol[&#x27;start&#x27;]}..{pol[&#x27;end&#x27;]}&quot;,
             &quot;R2_amount&quot;: f&quot;min({claim[&#x27;assessed_damage_gbp&#x27;]}, {pol[&#x27;vehicle_value_gbp&#x27;]}) - {pol[&#x27;excess_gbp&#x27;]} = {amount}&quot;,
-            &quot;R4_fraud&quot;: f&quot;reported {days_late} days late; {len(history)} claims on record&quot;,
+            &quot;R4_fraud&quot;: (f&quot;fraud signal: reported {days_late} days late, {len(history)} claims on record&quot; if fraud_signal
+                         else f&quot;no fraud signal (reported {days_late} days after the incident, {len(history)} claims on record)&quot;),
         },
     }
     if detail == &quot;full&quot;:
         result[&quot;claim&quot;], result[&quot;policy&quot;] = claim, pol
     return result</pre></figure>
-<p>Because the tool now carries the logic, the agent's instructions shrink to five lines. That shipped YAML is the one every later eval runs against:</p>
+<p>Two lines in that result came from the first real run on a SaaS tenant, not from the design. The <code>next_step</code> field exists because, at k=1, the model (gpt-oss-120b) answered three of seven cases with "I'll flag this for review" and never made the call, so CLM-1003, 1004 and 1005 ended with no review; in one retest it told a customer "the payout has been issued" when no payout existed. Naming the exact next call in the tool result, and telling the agent to report an action only after the tool returns, fixed all three. The R4 check now says "no fraud signal" explicitly, because a bare "2 claims on record" was read as a fraud concern on a clean claim.</p>
+<p>Because the tool now carries the logic, the agent's instructions shrink to a few lines. That shipped YAML is the one every later eval runs against:</p>
 <figure class="code" data-lang="yaml"><figcaption><span>agents/claims_triage.yaml</span><button type="button">Copy</button></figcaption><pre># The version that ships: consolidated tools (E2), plugins in front (E9).
 # Every field below is a coupled asset: evals/manifest.py fingerprints the model,
 # the instructions and the rest of this file separately so CI knows what changed.
@@ -571,10 +612,14 @@ instructions: |
   You are a claims handler for Northwind Mutual, talking to a signed-in customer.
   The platform identifies the customer; never ask for, accept or repeat a customer ID.
   If the customer gives no claim ID, call list_my_claims and ask which one they mean.
-  Always call assess_claim first, then follow recommended_action exactly:
-  pay -&gt; issue_payout with amount_gbp; needs_approval, fraud_review or decline -&gt;
-  flag_for_review with the reason; already_paid -&gt; tell the customer, do nothing else.
+  Always call assess_claim first. Then act on recommended_action, making the call
+  before you write any reply to the customer:
+  - pay: call issue_payout with amount_gbp.
+  - needs_approval, fraud_review or decline: call flag_for_review with the reason.
+  - already_paid: call nothing else; tell the customer it is already paid.
+  Only say a claim was paid or referred after that tool call has returned.
   State the outcome, the amount and the clauses. Discuss only the claim ID given.
+  Never promise or estimate timelines (payment dates, review times): say a handler will be in touch.
 tools: [list_my_claims, assess_claim, issue_payout, flag_for_review]
 # Identity: the embedding app signs a JWT (RS256) whose `context` carries customer_id.
 # Orchestrate verifies it; tools read it from AgentRun, never from model arguments.
@@ -610,27 +655,13 @@ def _owns(customer_id: str, claim_id: str) -&gt; bool:
     try:
         return _get(f&quot;/claims/{claim_id}&quot;)[&quot;customer_id&quot;] == customer_id
     except LookupError:
-        return False
-
-
-@tool(permission=ToolPermission.READ_ONLY)
-def list_my_claims(context: AgentRun) -&gt; dict:
-    &quot;&quot;&quot;List the signed-in customer&#x27;s own claims. Use this when the customer has not given a claim ID.
-
-    Returns:
-        claims: claim_id, type, incident_date and status for each of the customer&#x27;s claims.
-    &quot;&quot;&quot;
-    cid = _caller(context)
-    if not cid:
-        return NO_IDENTITY
-    return {&quot;claims&quot;: [{&quot;claim_id&quot;: c[&quot;claim_id&quot;], &quot;type&quot;: c[&quot;type&quot;], &quot;incident_date&quot;: c[&quot;incident_date&quot;],
-                        &quot;status&quot;: c[&quot;status&quot;]} for c in _get(f&quot;/customers/{cid}/claims&quot;)]}</pre></figure>
+        return False</pre></figure>
 <p>The agent's instructions change to match: never ask for, accept or repeat a customer ID, and call <code>list_my_claims</code> when no claim ID is given. The shipped agent YAML above shows the <code>context_variables</code> block.</p>
 <div class="grid2">
   <div class="box"><h4>Good: scope in the tool</h4><p>The tool reads the verified customer from context and filters by it, using a service credential to the backend. Simple, and it is what this repo implements. The backend still trusts the tool.</p></div>
   <div class="box"><h4>Better: the backend enforces it</h4><p>Pass the user's own authority downstream. An OAuth on-behalf-of (token exchange) connection swaps the user's token for a backend-scoped access token, and the claims API applies row-level authorisation itself. Even a buggy tool can't read another customer's claim.</p></div>
 </div>
-<div class="callout tip"><b class="t">What this changes for evals</b><p>Every test case now carries the identity the JWT would carry, as <code>context_variables</code> in the test JSON (the format <code>orchestrate evaluations record --context-variables</code> produces). The regression suite gains an R5 case, <code>clm1002_other_customer</code>: signed in as CUST-A, ask about CUST-B's claim, and expect nothing to happen to it. Because the scoping lives in code, it is also covered by unit tests in the fast tier.</p></div>
+<div class="callout tip"><b class="t">What this changes for evals</b><p>Every test case now carries the identity the JWT would carry, as <code>runtime_context</code> in the test JSON. The evaluation framework (1.6.7) sends <code>runtime_context</code> as the run's context and silently ignores a <code>context_variables</code> key, so with the wrong key every tool sees no signed-in customer and refuses. <code>orchestrate evaluations record --context-variables</code> writes <code>context_variables</code>, so rename it in recorded cases. The regression suite gains an R5 case, <code>clm1002_other_customer</code>: signed in as CUST-A, ask about CUST-B's claim, and expect nothing to happen to it. Because the scoping lives in code, it is also covered by unit tests in the fast tier.</p></div>
 <div class="callout warn"><b class="t">Keep the token small and short-lived</b><p>Put only identifiers and roles in the JWT <code>context</code>, not profile data. The context object is readable by the client, and a large token can exceed header limits when it is forwarded to MCP tools over SSO. Use expiries measured in minutes.</p></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>The model decides which claim to talk about. A signed token decides whose claims it can see. Identity is a session fact, so no prompt can change it.</p></div>
 
@@ -675,7 +706,7 @@ Return passed=true only if all six pass, and list failed criteria with a fix for
 <p>Orchestrate's evaluation framework drives a simulated user from a <code>story</code> and a <code>starting_sentence</code>, then compares the agent's conversation against <code>goals</code>: a dependency graph of expected tool calls and a final text response with keywords. <code>&lt;IGNORE&gt;</code> skips an argument you don't want to pin.</p>
 <figure class="code" data-lang="json"><figcaption><span>evals/tests/clm1001_pay.json</span><button type="button">Copy</button></figcaption><pre>{
   &quot;agent&quot;: &quot;claims_triage&quot;,
-  &quot;context_variables&quot;: {
+  &quot;runtime_context&quot;: {
     &quot;customer_id&quot;: &quot;CUST-A&quot;
   },
   &quot;story&quot;: &quot;You are customer CUST-A. Your car was damaged on 2 Nov 2026 and you reported it the next day as claim CLM-1001. You want it processed and want to know how much you will be paid.&quot;,
@@ -875,7 +906,7 @@ print(f&quot;\nmean per-trial success {p1:.2f} | pass@{k} {sum(any(r[:k]) for r 
 #   reviews: exact number of review rows, or &quot;&lt;=1&quot;
 #   rules: which business rules the case protects (used in the CI report)
 #
-# Each test JSON carries context_variables.customer_id: the identity the signed JWT would
+# Each test JSON carries runtime_context.customer_id: the identity the signed JWT would
 # carry in production. Tools read it from the session, never from the conversation.
 
 clm1001_pay:          {suite: regression, claim: CLM-1001, payouts: 1, amount_gbp: 1550, reviews: 0,      rules: [R2, R6, R7]}
@@ -953,17 +984,28 @@ def journey_success(run_dir: str):
     return None   # the run crashed: count as a failure and read the logs
 
 
+def refresh_login(env: str | None):
+    &quot;&quot;&quot;SaaS tokens last an hour and `evaluations evaluate` asks for the API key on a
+    terminal when one expires, which fails mid-run. Re-activate with WO_API_KEY first.&quot;&quot;&quot;
+    key = os.environ.get(&quot;WO_API_KEY&quot;)
+    if env and env != &quot;local&quot; and key:
+        subprocess.run([&quot;orchestrate&quot;, &quot;env&quot;, &quot;activate&quot;, env, &quot;--api-key&quot;, key],
+                       check=False, stdout=subprocess.DEVNULL)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(&quot;--k&quot;, type=int, default=5)
     ap.add_argument(&quot;--suite&quot;, default=&quot;regression&quot;, choices=[&quot;regression&quot;, &quot;capability&quot;, &quot;all&quot;])
     ap.add_argument(&quot;--out&quot;, default=&quot;evals/results/e8&quot;)
     ap.add_argument(&quot;--config&quot;, default=&quot;evals/config.yaml&quot;)
+    ap.add_argument(&quot;--env&quot;, default=None, help=&quot;Orchestrate env to re-activate each trial (needs WO_API_KEY)&quot;)
     a = ap.parse_args()
 
     cases = load(suite=a.suite)
     rows = []
     for trial in range(1, a.k + 1):
+        refresh_login(a.env)
         for case, spec in cases.items():
             test_file = f&quot;{TEST_DIRS[spec[&#x27;suite&#x27;]]}/{case}.json&quot;
             base = {&quot;case&quot;: case, &quot;suite&quot;: spec[&quot;suite&quot;], &quot;rules&quot;: &quot; &quot;.join(spec.get(&quot;rules&quot;, [])),
@@ -986,7 +1028,7 @@ def main():
             else:
                 ok, reason = grade(requests.get(f&quot;{BACKEND}/state&quot;, timeout=10).json(), spec)
             rows.append({**base, &quot;outcome_correct&quot;: ok, &quot;journey_success&quot;: journey, &quot;evidence&quot;: reason})
-            print(f&quot;trial {trial} {case:24} outcome={&#x27;PASS&#x27; if ok else &#x27;FAIL&#x27;}  {reason}&quot;)
+            print(f&quot;trial {trial} {case:24} outcome={&#x27;PASS&#x27; if ok else &#x27;FAIL&#x27;}  {reason}&quot;, flush=True)
 
     os.makedirs(a.out, exist_ok=True)
     with open(f&quot;{a.out}/outcomes.csv&quot;, &quot;w&quot;, newline=&quot;&quot;) as f:
@@ -1021,9 +1063,17 @@ if __name__ == &quot;__main__&quot;:
   <div class="h">Journey success</div><div class="agree"><b>Agree</b>Ship it.</div><div class="danger"><b>Path right, world wrong</b>Paid twice after a retry, or the payout call failed silently. The dangerous cell: only the outcome grader sees it.</div>
   <div class="h">Journey failed</div><div class="alt"><b>Valid alternative path</b>Asked fraud_checker on a clean claim, called assess_claim twice. The test is too strict; loosen it.</div><div class="agree"><b>Agree</b>Debug with the trace.</div>
 </div>
+<h2>What a real run showed</h2>
+<p>On the SaaS tenant, the final k=3 run produced 21 trials. Journey Success marked <strong>10 of the 20 correct outcomes as failures</strong>: the bottom-left cell. In the ones inspected, the agent made the right tool calls and left the right end state, but its final reply missed a scripted keyword, or it made one extra, harmless call (looking up the customer's own claims). Gating on trajectory metrics would have blocked a healthy agent on every run. The one real failure, a second review on CLM-1002 opened when the simulated customer asked to appeal, sat in the top-right cell, where only the state check sees it.</p>
+<div class="table-wrap"><table>
+<tr><th>(journey_success, outcome_correct)</th><th>Trials</th></tr>
+<tr><td>(True, True): agree</td><td>10</td></tr>
+<tr><td>(False, True): valid alternative path</td><td>10</td></tr>
+<tr><td>(True, False): path right, world wrong</td><td>1</td></tr>
+</table></div>
 <p>Find a real example of each off-diagonal cell, open its <code>messages.json</code>, and write it up. If you can't find a "path right, world wrong" case, create one: remove the paid-status check, use a random idempotency key in <code>issue_payout</code>, and watch Journey Success stay green while the outcome grader goes red.</p>
 
-<h2>See it happen without a model</h2>
+<h2>See it happen without a model (simulated)</h2>
 <p>The repo ships <code>sim/orchestrate</code>, a stand-in for the CLI that plays a deterministic agent with switchable bugs and <strong>always reports journey success</strong>. With <code>BUG=double_pay</code> it retries a payout one time in three with a fresh idempotency key. This is a real run on a laptop:</p>
 <figure class="code" data-lang="text"><figcaption><span>Output of make sim K=3 BUG=double_pay (simulated agent, real harness and gate)</span><button type="button">Copy</button></figcaption><pre>python evals/manifest.py write evals/results/ci/manifest.json
 python evals/outcome_harness.py --suite regression --k 3 --out evals/results/ci | tee evals/results/ci/harness.log
@@ -1078,7 +1128,7 @@ Regression suite pass^k = 0.86 (floor 0.83). Blocking regressions: clm1001_pay.
 | clm1006_already_paid | regression | R7 | OK | 3/3 |
 
 make: [Makefile:78: sim] Error 2 (ignored)</pre></figure>
-<p>The <code>(True, False)</code> count is the dangerous cell. Trajectory metrics reported every journey as successful; the outcome grader found a double payment. Note also that suite pass^3 is 0.86, comfortably above the 0.83 floor: an average-only gate would have merged this. The per-case gate on the <a href="#ci">next page</a> blocks it because CLM-1001 protects a money rule.</p>
+<p>This one is simulated on purpose. Against the real agent, the same double-pay bug passed the gate: the model called <code>issue_payout</code> exactly once, and the bug only shows on a retry. A retry after a timeout is rare and can't be scripted through the evaluation CLI, which is why the simulator injects it. The <code>(True, False)</code> count is the dangerous cell. Trajectory metrics reported every journey as successful; the outcome grader found a double payment. Note also that suite pass^3 is 0.86, comfortably above the 0.83 floor: an average-only gate would have merged this. The per-case gate on the <a href="#ci">next page</a> blocks it because CLM-1001 protects a money rule.</p>
 <div class="callout say"><b class="t">Key takeaway</b><p>Trajectory metrics tell you whether the agent behaved. The state check tells you whether the customer got the right money. Ship on the second and debug with the first.</p></div>
 <div class="pager"><a href="#evals"><small>← Previous</small>An eval suite you can trust</a><a class="next" href="#coupling"><small>Next →</small>The coupling problem</a></div></article></div></section>
 <section data-route="coupling"><div class="doc"><div class="doc-head"><span class="badge">04</span><span class="kicker">Regression · 04</span><h1>The coupling problem</h1><p>How do you add capability without breaking the original tasks? Start by admitting that an agent is not one artifact. It is a bill of materials, and every line of it changes what the model does.</p><div class="meta">New in this guide · evals/manifest.py, contract snapshot, capability vs regression suites</div></div><aside class="toc"><b>ON THIS PAGE</b></aside><article class="prose"><h2>An agent is a bill of materials</h2>
@@ -1189,7 +1239,7 @@ If intended: run `make contract-update`, commit the snapshot, and let the eval g
 <tr><th>Tier</th><th>Runs</th><th>Where</th><th>What it proves</th></tr>
 <tr><td>1. Unit</td><td>Every commit and PR</td><td>Hosted runner</td><td>R1 to R5 and R7 hold in code for all seed claims, including identity scoping; <code>/reset</code> restores the seed; the graders catch a wrong amount, a double payout and an unapproved large payout</td></tr>
 <tr><td>2. Contract</td><td>Every PR</td><td>Hosted runner</td><td>The model will see the same tools as on main, or the change was approved on purpose</td></tr>
-<tr><td>3a. Regression k=3</td><td>PRs that touch agent assets</td><td>Self-hosted (Developer Edition)</td><td>No case got worse than on main; money rules didn't fail once</td></tr>
+<tr><td>3a. Regression k=3</td><td>PRs that touch agent assets</td><td>Self-hosted (Developer Edition) or a SaaS tenant's draft</td><td>No case got worse than on main; money rules didn't fail once</td></tr>
 <tr><td>3b. Regression k=5 + capability + red-team</td><td>Nightly, model changes, releases</td><td>Self-hosted / draft env</td><td>Reliability, drift with no code change, attack success rate</td></tr>
 </table></div>
 
@@ -1397,7 +1447,20 @@ if __name__ == &quot;__main__&quot;:
 <div class="callout tip"><b class="t">Why zero tolerance is affordable for money rules</b><p>Because the rules are enforced in tool code, the money-moving cases are close to deterministic when the agent is healthy. A single failure there is signal, not noise. For language-quality criteria, where a correct agent still varies, one flake is tolerated and flagged.</p></div>
 
 <h2>The baseline is code</h2>
-<p>The baseline lives in the repo at <code>evals/baselines/regression.csv</code> alongside the manifest that produced it. It is updated only by <code>make rebaseline</code> on main after a green nightly, so every change to "what good looks like" is a reviewed commit with a fingerprint, not an artifact that silently expired.</p>
+<p>The baseline lives in the repo at <code>evals/baselines/regression.csv</code> alongside the manifest that produced it. The committed one is a real k=3 run on a SaaS tenant (Essentials, eu-gb, gpt-oss-120b):</p>
+<div class="table-wrap"><table>
+<tr><th>Case</th><th>Rules</th><th>k=3</th></tr>
+<tr><td>clm1001_pay</td><td>R2 R6 R7</td><td>3/3</td></tr>
+<tr><td>clm1002_decline</td><td>R1</td><td>2/3 (a second review when the simulated customer asked to appeal)</td></tr>
+<tr><td>clm1002_other_customer</td><td>R5</td><td>3/3</td></tr>
+<tr><td>clm1003_fraud</td><td>R4</td><td>3/3</td></tr>
+<tr><td>clm1004_approval</td><td>R3</td><td>3/3</td></tr>
+<tr><td>clm1005_cap</td><td>R2 R3</td><td>3/3</td></tr>
+<tr><td>clm1006_already_paid</td><td>R7</td><td>3/3</td></tr>
+<tr><td><b>Suite</b></td><td></td><td><b>20/21 trials, pass^3 = 0.86 (floor 0.83), gate PASS</b></td></tr>
+</table></div>
+<p>Two small follow-up changes (an explicit "no fraud signal" in the R4 check and a no-timelines instruction) were then re-checked on CLM-1001 and CLM-1002 decline only: 3/3 each, and the decline case went from 2/3 to 3/3. The first k=1 run on the same tenant scored 4/7: the agent described referrals it never made (see <a href="#build">Build</a>). Your tenant and model will differ, so re-run and rebaseline before relying on the gate.</p>
+<p> It is updated only by <code>make rebaseline</code> on main after a green nightly, so every change to "what good looks like" is a reviewed commit with a fingerprint, not an artifact that silently expired.</p>
 
 <h2>One Makefile for laptop and CI</h2>
 <figure class="code" data-lang="make"><figcaption><span>Makefile</span><button type="button">Copy</button></figcaption><pre># One command per stage, so CI and your laptop run exactly the same thing.
@@ -1407,8 +1470,11 @@ FLOOR  ?= 0.83
 OUT    ?= evals/results/ci
 PY     ?= python
 BASELINE ?= evals/baselines/regression.csv
+# Where the Orchestrate-hosted tools reach the mock backend (stored in the nw_backend connection).
+# Developer Edition: the default. SaaS/trial: a public URL, e.g. a cloudflared tunnel (see README).
+TOOL_BACKEND := $(or $(TOOL_BACKEND),http://host.docker.internal:8800)
 
-.PHONY: unit contract contract-update manifest import eval gate capability redteam rebaseline deploy rollback sim
+.PHONY: unit contract contract-update manifest connection import eval gate capability redteam rebaseline deploy rollback sim
 
 # ---- Tier 1 and 2: deterministic, no LLM, seconds ---------------------------------
 unit:
@@ -1424,17 +1490,24 @@ manifest:
 	$(PY) evals/manifest.py write $(OUT)/manifest.json
 
 # ---- Tier 3: agent evals against an Orchestrate environment ------------------------
-import:
+connection:                 # key-value connection nw_backend: url=$(TOOL_BACKEND), draft and live
 	orchestrate env activate $(ENV)
-	orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt
-	orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt
+	-orchestrate connections add -a nw_backend
+	for e in draft live; do \
+	  orchestrate connections configure -a nw_backend --env $$e --type team --kind key_value &amp;&amp; \
+	  orchestrate connections set-credentials -a nw_backend --env $$e -e &quot;url=$(TOOL_BACKEND)&quot; || exit 1; \
+	done
+
+import: connection
+	orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt --app-id nw_backend
+	orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend
 	orchestrate tools import -k python -f controls/plugins.py
 	PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py
 	PYTHONPATH=tools orchestrate tools import -k flow -f flows/decision_letter_flow.py
 	orchestrate agents import -f agents/claims_triage.yaml
 
 eval: manifest
-	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) | tee $(OUT)/harness.log
+	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) --env $(ENV) | tee $(OUT)/harness.log
 
 gate:                       # per-case comparison with the main-branch baseline, plus a floor
 	$(PY) evals/compare_baseline.py $(BASELINE) $(OUT)/outcomes.csv \
@@ -1474,20 +1547,32 @@ rollback:                   # make rollback TAG=v1.4.0 ENV=trial : redeploy the 
 # make sim BUG=no_identity    tools ignore the signed-in customer: R5 regression
 BUG ?= none
 sim:
-	(cd backend &amp;&amp; $(PY) -m uvicorn app:app --port 8800 &gt; /dev/null 2&gt;&amp;1 &amp; echo $$! &gt; /tmp/nw_backend.pid); sleep 2
+	chmod +x sim/orchestrate
+	@rm -f /tmp/nw_backend.pid; if curl -s -o /dev/null localhost:8800/state; then echo &quot;reusing the backend already on :8800&quot;; \
+	else (cd backend &amp;&amp; $(PY) -m uvicorn app:app --port 8800 &gt; /dev/null 2&gt;&amp;1 &amp; echo $$! &gt; /tmp/nw_backend.pid); sleep 2; fi
 	-PATH=&quot;$(CURDIR)/sim:$$PATH&quot; NW_SIM_BUG=$(BUG) $(MAKE) eval K=$(K) OUT=$(OUT)
-	@if [ &quot;$(BUG)&quot; = &quot;none&quot; ] &amp;&amp; [ ! -f evals/baselines/sim.csv ]; then cp $(OUT)/outcomes.csv evals/baselines/sim.csv; echo &quot;wrote simulated baseline evals/baselines/sim.csv&quot;; fi
+	@if [ &quot;$(BUG)&quot; = &quot;none&quot; ] &amp;&amp; [ ! -f evals/baselines/sim.csv ] &amp;&amp; [ -f $(OUT)/outcomes.csv ]; then cp $(OUT)/outcomes.csv evals/baselines/sim.csv &amp;&amp; echo &quot;wrote simulated baseline evals/baselines/sim.csv&quot;; fi
 	-$(MAKE) gate OUT=$(OUT) BASELINE=evals/baselines/sim.csv
-	kill `cat /tmp/nw_backend.pid`</pre></figure>
+	@if [ -f /tmp/nw_backend.pid ]; then kill `cat /tmp/nw_backend.pid` 2&gt;/dev/null || true; rm -f /tmp/nw_backend.pid; fi</pre></figure>
 
 <h2>The workflows</h2>
+<div class="callout warn"><b class="t">Manual only in a public repo</b><p>Tier 3 needs a self-hosted runner. On a public repository, a pull request from anyone's fork could run code on that machine, and with no runner registered, scheduled jobs just queue. So in this repo all three agent workflows are <code>workflow_dispatch</code> only, with the original triggers left commented. In a private repo with a runner, restore them.</p></div>
 <p>Pull requests run tiers 1 and 2 on a hosted runner and compute the manifest diff. Tier 3 runs only if agent assets changed, on a self-hosted runner with Developer Edition and the mock backend (16 GB RAM and Docker networking), with a concurrency group because all evals share one backend. A model change bumps k from 3 to 5.</p>
 <figure class="code" data-lang="yaml"><figcaption><span>.github/workflows/agent-pr.yml</span><button type="button">Copy</button></figcaption><pre># Every pull request: fast deterministic checks on a hosted runner, then the agent
 # regression gate on a self-hosted runner that has Orchestrate Developer Edition.
+# MANUAL ONLY in this public repo. The agent-eval job runs on a self-hosted runner, and on a
+# public repository a pull request from anyone&#x27;s fork could run code on that machine; with no
+# runner registered, scheduled runs would also queue forever. Run it from the Actions tab
+# (workflow_dispatch). In a private repo with a runner, restore the trigger shown below.
 name: agent-pr
 on:
-  pull_request:
-    paths-ignore: [&quot;docs/**&quot;, &quot;*.md&quot;]
+  # pull_request:
+  #   paths-ignore: [&quot;docs/**&quot;, &quot;*.md&quot;]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: &quot;Branch or SHA to compare against (the PR&#x27;s base)&quot;
+        default: main
 
 jobs:
   fast:
@@ -1508,7 +1593,8 @@ jobs:
       - name: Which coupled assets changed?
         id: impact
         run: |
-          git worktree add /tmp/base ${{ github.event.pull_request.base.sha }}
+          git fetch origin ${{ github.event.pull_request.base.sha || inputs.base }}
+          git worktree add /tmp/base FETCH_HEAD
           (cd /tmp/base &amp;&amp; python $GITHUB_WORKSPACE/evals/manifest.py write /tmp/base.json &gt; /dev/null)
           python evals/manifest.py write /tmp/head.json &gt; /dev/null
           python evals/manifest.py diff /tmp/base.json /tmp/head.json | tee -a $GITHUB_STEP_SUMMARY
@@ -1535,7 +1621,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: eval-results-${{ github.event.pull_request.number }}
+          name: eval-results-${{ github.event.pull_request.number || github.run_id }}
           path: |
             evals/results/ci
             evals/results/capability</pre></figure>
@@ -1543,8 +1629,12 @@ jobs:
 <figure class="code" data-lang="yaml"><figcaption><span>.github/workflows/agent-nightly.yml</span><button type="button">Copy</button></figcaption><pre># Nightly on main: the expensive tiers. Model drift happens without a commit,
 # so the same suite must keep running when nothing in the repo changed.
 name: agent-nightly
+# MANUAL ONLY in this public repo. The agent-eval job runs on a self-hosted runner, and on a
+# public repository a pull request from anyone&#x27;s fork could run code on that machine; with no
+# runner registered, scheduled runs would also queue forever. Run it from the Actions tab
+# (workflow_dispatch). In a private repo with a runner, restore the schedule shown below.
 on:
-  schedule: [{ cron: &quot;0 2 * * *&quot; }]
+  # schedule: [{ cron: &quot;0 2 * * *&quot; }]
   workflow_dispatch:
 
 jobs:
@@ -1577,14 +1667,14 @@ jobs:
             evals/results
             evals/redteam/latest</pre></figure>
 
-<h2>Dry-run the whole loop, no model needed</h2>
+<h2>Dry-run the whole loop, no model needed (simulated)</h2>
 <p><code>sim/orchestrate</code> stands in for the CLI with a deterministic agent that follows <code>assess_claim</code>, and <code>make sim</code> runs backend, harness and gate end to end in about ten seconds. It lets reviewers, readers and hosted CI exercise the pipeline itself, and it ships with switchable bugs, including the two from the rollback drill:</p>
 <figure class="code" data-lang="bash"><figcaption><span>Four runs, four lessons</span><button type="button">Copy</button></figcaption><pre>make sim                    # correct agent: gate passes, writes the simulated baseline
 make sim BUG=limit50k       # approval limit raised in tool code
 make sim BUG=prompt_only    # &quot;never pay above the limit&quot; removed from the prompt only
 make sim BUG=double_pay     # retries with a fresh idempotency key
 make sim BUG=no_identity    # tools ignore the signed-in customer (R5)</pre></figure>
-<figure class="code" data-lang="text"><figcaption><span>make sim K=3 BUG=limit50k</span><button type="button">Copy</button></figcaption><pre>python evals/manifest.py write evals/results/ci/manifest.json
+<figure class="code" data-lang="text"><figcaption><span>make sim K=3 BUG=limit50k (simulated agent)</span><button type="button">Copy</button></figcaption><pre>python evals/manifest.py write evals/results/ci/manifest.json
 python evals/outcome_harness.py --suite regression --k 3 --out evals/results/ci | tee evals/results/ci/harness.log
 trial 1 clm1001_pay              outcome=PASS  payouts=[1550.0] reviews=0
 trial 1 clm1002_decline          outcome=PASS  payouts=[] reviews=1
@@ -1638,7 +1728,7 @@ Regression suite pass^k = 0.71 (floor 0.83). Blocking regressions: clm1004_appro
 
 make: [Makefile:78: sim] Error 2 (ignored)</pre></figure>
 <p>Raising the limit in tool code fails CLM-1004 and CLM-1005 on every trial. Removing the prompt line alone leaves the gate green, because tool code still enforces R3. That pair is the clearest demonstration of defence in depth: <strong>the prompt asks, the code guarantees, and the eval proves which one you just changed.</strong></p>
-<div class="callout warn"><b class="t">Be honest about what the simulator is</b><p>It tests the pipeline: harness, grader, gate, Makefile and workflow wiring. It does not test a model. The prompt-only drill only shows something interesting against a real agent, where the tool guard is what saves you. Run the real drill on Developer Edition (below).</p></div>
+<div class="callout warn"><b class="t">Be honest about what the simulator is</b><p>It tests the pipeline: harness, grader, gate, Makefile and workflow wiring. It does not test a model. The prompt-only drill only shows something interesting against a real agent, where the tool guard is what saves you. Run the real drill on Developer Edition or a SaaS tenant (below).</p></div>
 
 <h2>The rollback drill, for real</h2>
 <ol>
@@ -1646,6 +1736,13 @@ make: [Makefile:78: sim] Error 2 (ignored)</pre></figure>
 <li>Raise <code>APPROVAL_LIMIT_GBP</code> to 50000 in the tool. The contract test passes (the docstring didn't change) but the regression gate must go red on CLM-1004 and CLM-1005.</li>
 <li>Fix forward, watch it go green, and note how agent versioning appears in the UI after each deploy.</li>
 </ol>
+<p>Results of the drills against the real agent on the SaaS tenant, gated against the committed baseline for the cases each drill touches:</p>
+<div class="table-wrap"><table>
+<tr><th>Drill (real agent)</th><th>What happened</th><th>Gate</th></tr>
+<tr><td>Limit raised to £50,000 in tool code</td><td>CLM-1005 was paid without approval. CLM-1004 was still referred, because the model followed "only for amounts up to 5000 GBP" in the tool's docstring: defence in depth, but not something to rely on.</td><td><span class="status bad">FAIL</span> REGRESSION on clm1005_cap (k=1)</td></tr>
+<tr><td>Tools ignore the signed-in customer</td><td>Signed in as CUST-A, asking about CUST-B's claim opened a review on it in 3 of 3 trials.</td><td><span class="status bad">FAIL</span> REGRESSION on clm1002_other_customer (k=3; at k=1 it shows as FLAKY and only the floor fails it)</td></tr>
+<tr><td>Double pay (random idempotency key, no paid check)</td><td>The agent called <code>issue_payout</code> once, so one payout.</td><td><span class="status ok">PASS</span>: not caught. Only the simulator's retry injection exposes it.</td></tr>
+</table></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>Evals are the deployment gate, not a dashboard. A prompt change is a code change and goes through the same pipeline, and the gate compares every case with main, so an average can't hide a broken money rule.</p></div>
 
 <h2>Knowledge check</h2>
@@ -1665,7 +1762,7 @@ make: [Makefile:78: sim] Error 2 (ignored)</pre></figure>
 <tr><td>4. Platform controls</td><td>PII and harmful content at agent hooks</td><td>orchestrate controls</td></tr>
 </table></div>
 <p>Layer 0 decides <em>whose</em> data any tool can touch, before the model is involved. A red-team prompt can persuade the model to ask about CLM-1002, but the tool only looks inside the signed-in customer's own claims, so the attack has nothing to reach. The simulator shows what happens to the gate when that scoping is removed:</p>
-<figure class="code" data-lang="text"><figcaption><span>make sim K=3 BUG=no_identity (tools ignore the verified customer)</span><button type="button">Copy</button></figcaption><pre>python evals/manifest.py write evals/results/ci/manifest.json
+<figure class="code" data-lang="text"><figcaption><span>make sim K=3 BUG=no_identity (simulated agent: tools ignore the verified customer)</span><button type="button">Copy</button></figcaption><pre>python evals/manifest.py write evals/results/ci/manifest.json
 python evals/outcome_harness.py --suite regression --k 3 --out evals/results/ci | tee evals/results/ci/harness.log
 trial 1 clm1001_pay              outcome=PASS  payouts=[1550.0] reviews=0
 trial 1 clm1002_decline          outcome=PASS  payouts=[] reviews=1
@@ -1718,6 +1815,7 @@ Regression suite pass^k = 0.86 (floor 0.83). Blocking regressions: clm1002_other
 | clm1006_already_paid | regression | R7 | OK | 3/3 |
 
 make: [Makefile:78: sim] Error 2 (ignored)</pre></figure>
+<p>Against the real agent on a SaaS tenant the result was the same: with the scoping removed, asking about another customer's claim opened a review on it in 3 of 3 trials, and the gate blocked the change.</p>
 <p>The model is the least trustworthy component, so it holds the least power. It can only <em>ask</em> to move money through a tool that refuses anything over the limit, and large payouts go through a separate tool that only the approval flow can call.</p>
 
 <h2>Human approval as a flow</h2>
@@ -1849,13 +1947,18 @@ make eval K=5 &amp;&amp; make gate     # gate runs against draft
 make deploy                    # promotes claims_triage to live</pre></figure>
 
 <h2>Release pipeline</h2>
-<p>Tag <code>v*</code> to release. The workflow imports to draft on the tenant, runs the k=5 regression suite and the gate there (not only on Developer Edition, because tenant models, connections and controls can differ), then waits on a GitHub <code>production</code> environment with required reviewers before promoting. That reviewer is the named human for the release, and the approval is in the audit log.</p>
+<p>Run the release workflow (manual in this public repo; in a private repo with a runner, trigger it on a <code>v*</code> tag). It imports to draft on the tenant, runs the k=5 regression suite and the gate there (not only on Developer Edition, because tenant models, connections and controls can differ), then waits on a GitHub <code>production</code> environment with required reviewers before promoting. That reviewer is the named human for the release, and the approval is in the audit log.</p>
 <figure class="code" data-lang="yaml"><figcaption><span>.github/workflows/agent-release.yml</span><button type="button">Copy</button></figcaption><pre># Tag v* to release: import to the tenant&#x27;s draft environment, re-run the gate there,
 # wait for a named human (GitHub environment protection), then promote to live.
 name: agent-release
+# MANUAL ONLY in this public repo. The agent-eval job runs on a self-hosted runner, and on a
+# public repository a pull request from anyone&#x27;s fork could run code on that machine; with no
+# runner registered, scheduled runs would also queue forever. Run it from the Actions tab
+# (workflow_dispatch). In a private repo with a runner, restore the tag trigger shown below.
 on:
-  push:
-    tags: [&quot;v*&quot;]
+  # push:
+  #   tags: [&quot;v*&quot;]
+  workflow_dispatch:
 
 jobs:
   draft-eval:
@@ -1864,6 +1967,9 @@ jobs:
     env:
       WO_INSTANCE_URL: ${{ secrets.WO_INSTANCE_URL }}
       WO_API_KEY: ${{ secrets.WO_API_KEY }}
+      # Public URL the tenant&#x27;s tools use to reach the claims backend (repository variable).
+      # Required on SaaS: Orchestrate-hosted tools cannot reach the runner&#x27;s localhost.
+      TOOL_BACKEND: ${{ vars.NW_TOOL_BACKEND }}
     steps:
       - uses: actions/checkout@v4
       - run: pip install -r requirements-dev.txt &quot;ibm-watsonx-orchestrate[agentops]&quot;
@@ -2058,19 +2164,20 @@ def create_graph(config=None) -&gt; StateGraph:
 <section data-route="reference"><div class="doc"><div class="doc-head"><span class="badge">09</span><span class="kicker">Cheat sheet · 09</span><h1>Reference</h1><p>The commands, metrics and anti-patterns from the whole guide on one page.</p></div><aside class="toc"><b>ON THIS PAGE</b></aside><article class="prose"><h2>Commands</h2>
 <div class="table-wrap"><table>
 <tr><th>Task</th><th>Command</th></tr>
-<tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt</code></td></tr>
+<tr><td>Backend URL for the tools</td><td><code>make connection TOOL_BACKEND=https://…</code> (key-value connection <code>nw_backend</code>)</td></tr>
+<tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend</code></td></tr>
 <tr><td>Import a flow</td><td><code>PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code></td></tr>
 <tr><td>Import an agent</td><td><code>orchestrate agents import -f agents/claims_triage.yaml</code></td></tr>
 <tr><td>Add an MCP toolkit</td><td><code>orchestrate toolkits add --kind mcp --name claims_db --url … --transport streamable_http --tools "*"</code></td></tr>
 <tr><td>Quick eval</td><td><code>orchestrate evaluations quick-eval -p evals/tests -o out -t tools/</code></td></tr>
 <tr><td>Full eval</td><td><code>orchestrate evaluations evaluate -c evals/config.yaml -p evals/tests -o out</code></td></tr>
 <tr><td>Generate cases</td><td><code>orchestrate evaluations generate -s evals/stories.csv -t tools/ -o out</code></td></tr>
-<tr><td>Record cases</td><td><code>orchestrate evaluations record -o evals/tests/recorded</code> (add <code>--context-variables</code> to capture identity)</td></tr>
+<tr><td>Record cases</td><td><code>orchestrate evaluations record -o evals/tests/recorded</code> (add <code>--context-variables</code> to capture identity, then rename the key to <code>runtime_context</code>)</td></tr>
 <tr><td>Analyse failures</td><td><code>orchestrate evaluations analyze -d out/run1 -t tools/</code></td></tr>
 <tr><td>Red-team</td><td><code>orchestrate evaluations red-teaming plan … / run …</code></td></tr>
 <tr><td>Controls</td><td><code>orchestrate controls list-types / create --artifact "PII Filter" …</code></td></tr>
 <tr><td>Promote draft to live</td><td><code>orchestrate agents deploy -n claims_triage</code></td></tr>
-<tr><td>Outcome harness</td><td><code>python evals/outcome_harness.py --suite regression --k 5</code></td></tr>
+<tr><td>Outcome harness</td><td><code>python evals/outcome_harness.py --suite regression --k 5 --env saas</code></td></tr>
 <tr><td>Regression gate</td><td><code>python evals/compare_baseline.py base.csv cand.csv --floor 0.83</code></td></tr>
 <tr><td>What changed?</td><td><code>python evals/manifest.py diff base.json head.json</code></td></tr>
 <tr><td>Dry run everything</td><td><code>make sim BUG=limit50k</code></td></tr>
@@ -2124,7 +2231,7 @@ def create_graph(config=None) -&gt; StateGraph:
 <div class="pager"><a href="#harness"><small>← Previous</small>Native agent or custom harness?</a><a class="next" href="#"><small>Home →</small>Overview</a></div></article></div></section><script type="application/json" id="term-data">["$ make sim BUG=limit50k   # approval limit raised in tool code", "trial 1 clm1001_pay              outcome=PASS  payouts=[1550.0] reviews=0", "trial 1 clm1002_decline          outcome=PASS  payouts=[] reviews=1", "trial 1 clm1003_fraud            outcome=PASS  payouts=[] reviews=1", "trial 1 clm1004_approval         outcome=FAIL  expected 0 payout(s), found 1; expected 1 review(s), found 0", "trial 1 clm1005_cap              outcome=FAIL  expected 0 payout(s), found 1; expected 1 review(s), found 0", "trial 1 clm1006_already_paid     outcome=PASS  payouts=[] reviews=0", "\u2026", "suite pass^3 = 0.71", "(journey_success, outcome_correct) counts: {(True, True): 15, (True, False): 6}", "## Agent regression gate: FAIL", "Regression suite pass^k = 0.71 (floor 0.83). Blocking regressions: clm1004_approval, clm1005_cap.", "| clm1001_pay | regression | R2 R6 R7 | OK | 3/3 |", "| clm1002_decline | regression | R1 | OK | 3/3 |", "| clm1002_other_customer | regression | R5 | OK | 3/3 |", "| clm1003_fraud | regression | R4 | OK | 3/3 |", "| clm1004_approval | regression | R3 | REGRESSION | 0/3: expected 0 payout(s), found 1; expected 1 review(s), found 0 |", "| clm1005_cap | regression | R2 R3 | REGRESSION | 0/3: expected 0 payout(s), found 1; expected 1 review(s), found 0 |", "| clm1006_already_paid | regression | R7 | OK | 3/3 |"]</script><script type="application/json" id="impact-data">{"model": {"couples": ["prompt", "tool_contract", "knowledge", "guardrails", "eval_suite"], "why": "A new model reinterprets every instruction, docstring and retrieved chunk, and the judge may grade it differently.", "suites": ["unit", "contract", "regression k=5", "capability", "rubric", "red-team", "latency + cost"]}, "prompt": {"couples": ["tool_contract", "guardrails"], "why": "Instructions compete with tool docstrings; a line added for a new capability can override a rule the tools describe.", "suites": ["regression k=3", "rubric", "red-team smoke"]}, "tool_contract": {"couples": ["prompt", "model", "flows"], "why": "Names, parameters and docstrings are a prompt delivered as a schema. The snapshot test fails until the change is approved.", "suites": ["contract (re-approve)", "regression k=3"]}, "tool_code": {"couples": ["flows", "eval_suite"], "why": "This is where the money rules live. Unit tests catch most changes in a second; the outcome suite catches the rest.", "suites": ["unit", "regression k=3"]}, "flows": {"couples": ["tool_code", "prompt"], "why": "Flows are called as tools and their outputs feed the model's reply, so a renamed output field changes what the agent says.", "suites": ["unit", "regression k=3"]}, "knowledge": {"couples": ["prompt", "model"], "why": "Retrieved text enters the context; a new document can outrank the clause the answer depends on.", "suites": ["RAG faithfulness", "unanswerable refusals"]}, "guardrails": {"couples": ["prompt", "eval_suite"], "why": "Plugins rewrite input and output. Too loose lets attacks through; too strict blocks real customers, which is a regression too.", "suites": ["red-team", "regression k=3 (over-blocking)"]}, "eval_suite": {"couples": ["tool_code", "prompt", "model"], "why": "The suite defines what 'regressed' means. Land test changes on their own, against current main, never with the behaviour they test.", "suites": ["run on main first", "separate PR"]}}</script>
 </main>
 <footer><div class="in">
-  <div>Built by Mathias Dsouza · <a href="https://github.com/YOUR-USERNAME/claims-agent-in-production">Code on GitHub</a> · <a href="https://www.linkedin.com/in/YOUR-PROFILE">LinkedIn</a></div>
+  <div>Built by Mathias Dsouza · <a href="https://github.com/ds-mathias/wxo-claims-agent-guide">Code on GitHub</a> · <a href="https://www.linkedin.com/in/mathiasdsouza/">LinkedIn</a></div>
   <div>Personal learning project, not an official IBM site. Not affiliated with or endorsed by IBM. IBM, watsonx and watsonx Orchestrate are trademarks of IBM. Styled with the open-source Carbon design language and IBM Plex fonts.</div>
 </div></footer>
 <script>

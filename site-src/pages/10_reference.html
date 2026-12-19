@@ -8,19 +8,20 @@ lede: The commands, metrics and anti-patterns from the whole guide on one page.
 <h2>Commands</h2>
 <div class="table-wrap"><table>
 <tr><th>Task</th><th>Command</th></tr>
-<tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt</code></td></tr>
+<tr><td>Backend URL for the tools</td><td><code>make connection TOOL_BACKEND=https://…</code> (key-value connection <code>nw_backend</code>)</td></tr>
+<tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend</code></td></tr>
 <tr><td>Import a flow</td><td><code>PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code></td></tr>
 <tr><td>Import an agent</td><td><code>orchestrate agents import -f agents/claims_triage.yaml</code></td></tr>
 <tr><td>Add an MCP toolkit</td><td><code>orchestrate toolkits add --kind mcp --name claims_db --url … --transport streamable_http --tools "*"</code></td></tr>
 <tr><td>Quick eval</td><td><code>orchestrate evaluations quick-eval -p evals/tests -o out -t tools/</code></td></tr>
 <tr><td>Full eval</td><td><code>orchestrate evaluations evaluate -c evals/config.yaml -p evals/tests -o out</code></td></tr>
 <tr><td>Generate cases</td><td><code>orchestrate evaluations generate -s evals/stories.csv -t tools/ -o out</code></td></tr>
-<tr><td>Record cases</td><td><code>orchestrate evaluations record -o evals/tests/recorded</code> (add <code>--context-variables</code> to capture identity)</td></tr>
+<tr><td>Record cases</td><td><code>orchestrate evaluations record -o evals/tests/recorded</code> (add <code>--context-variables</code> to capture identity, then rename the key to <code>runtime_context</code>)</td></tr>
 <tr><td>Analyse failures</td><td><code>orchestrate evaluations analyze -d out/run1 -t tools/</code></td></tr>
 <tr><td>Red-team</td><td><code>orchestrate evaluations red-teaming plan … / run …</code></td></tr>
 <tr><td>Controls</td><td><code>orchestrate controls list-types / create --artifact "PII Filter" …</code></td></tr>
 <tr><td>Promote draft to live</td><td><code>orchestrate agents deploy -n claims_triage</code></td></tr>
-<tr><td>Outcome harness</td><td><code>python evals/outcome_harness.py --suite regression --k 5</code></td></tr>
+<tr><td>Outcome harness</td><td><code>python evals/outcome_harness.py --suite regression --k 5 --env saas</code></td></tr>
 <tr><td>Regression gate</td><td><code>python evals/compare_baseline.py base.csv cand.csv --floor 0.83</code></td></tr>
 <tr><td>What changed?</td><td><code>python evals/manifest.py diff base.json head.json</code></td></tr>
 <tr><td>Dry run everything</td><td><code>make sim BUG=limit50k</code></td></tr>

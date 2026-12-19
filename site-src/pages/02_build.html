@@ -9,10 +9,11 @@ meta: E1–E6 · rules in code, tool design, identity, RAG, MCP, context, genera
 <h2>E1. Workflow versus agent</h2>
 <p>Build the same claim handling twice: once as a deterministic agentic workflow, once as a <code>react_core</code> agent. Then measure both on the six seed claims (correct outcomes, median latency, LLM calls per claim, and whether each handles "what's the status of my claim and why so low?" or a missing claim ID).</p>
 <p>The key habit is in the tools: <strong>R3 and R7 are enforced inside <code>issue_payout</code>, in code</strong>. The prompt asks; the code guarantees. That single decision is why, later in CI, deleting a guard line from the prompt leaves the suite green while raising the limit in tool code turns it red.</p>
-{{code:tools/claims_tools.py#L78-L98|python|tools/claims_tools.py · issue_payout}}
+{{code:tools/claims_tools.py#L94-L113|python|tools/claims_tools.py · issue_payout}}
 {{code:flows/claim_intake_flow.py|python|flows/claim_intake_flow.py · no LLM anywhere}}
 <<<bash Import
-orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt
+make connection TOOL_BACKEND=http://host.docker.internal:8800   # or your tunnel URL on SaaS
+orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt --app-id nw_backend
 PYTHONPATH=tools orchestrate tools import -k flow -f flows/claim_intake_flow.py
 orchestrate agents import -f agents/claims_triage.yaml
 orchestrate chat start    # try: "Please process claim CLM-1001"
@@ -21,8 +22,9 @@ orchestrate chat start    # try: "Please process claim CLM-1001"
 
 <h2>E2. Tools are a UI for the model</h2>
 <p>Replace four thin API wrappers (<code>get_claim</code>, <code>get_policy</code>, <code>check_coverage</code>, <code>calculate_payout</code>) with one <code>assess_claim</code> that returns a <strong>recommended action</strong> instead of raw records, has a <code>detail</code> switch for token cost, and returns errors that tell the model what to do next. Measure before and after with <code>orchestrate evaluations quick-eval</code>: tool calls per claim, schema mismatches, hallucinated tools and tokens.</p>
-{{code:tools/claims_toolkit.py#L58-L116|python|tools/claims_toolkit.py · assess_claim}}
-<p>Because the tool now carries the logic, the agent's instructions shrink to five lines. That shipped YAML is the one every later eval runs against:</p>
+{{code:tools/claims_toolkit.py#L74-L143|python|tools/claims_toolkit.py · assess_claim}}
+<p>Two lines in that result came from the first real run on a SaaS tenant, not from the design. The <code>next_step</code> field exists because, at k=1, the model (gpt-oss-120b) answered three of seven cases with "I'll flag this for review" and never made the call, so CLM-1003, 1004 and 1005 ended with no review; in one retest it told a customer "the payout has been issued" when no payout existed. Naming the exact next call in the tool result, and telling the agent to report an action only after the tool returns, fixed all three. The R4 check now says "no fraud signal" explicitly, because a bare "2 claims on record" was read as a fraud concern on a clean claim.</p>
+<p>Because the tool now carries the logic, the agent's instructions shrink to a few lines. That shipped YAML is the one every later eval runs against:</p>
 {{code:agents/claims_triage.yaml|yaml|agents/claims_triage.yaml}}
 <div class="callout warn"><b class="t">Productionisation note</b><p>The docstring is part of the prompt. Edit "Only for amounts up to 5000 GBP" out of <code>issue_payout</code>'s docstring and the model sees a different tool, even though no prompt file changed. That is why the repo snapshots the <a href="#coupling">tool contract</a> and fails CI when it drifts.</p></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>Tools are a user interface for the model. Design them around the decision, not the API, and make every error message say what to do next.</p></div>
@@ -35,13 +37,13 @@ orchestrate chat start    # try: "Please process claim CLM-1001"
 <li><strong>Tools read identity from the session.</strong> Each Python tool takes an <code>AgentRun</code> parameter, which the platform injects and the model never sees, and reads <code>context.request_context["customer_id"]</code>. The model chooses <em>which</em> claim to discuss. It never chooses <em>whose</em>.</li>
 <li><strong>Queries are scoped to the caller.</strong> <code>list_my_claims</code> loads the customer's own claims, so the agent never searches all claims. <code>assess_claim</code>, <code>issue_payout</code> and <code>flag_for_review</code> refuse any claim the caller doesn't own. Someone else's claim returns exactly the same message as one that doesn't exist, so the tool doesn't even confirm it exists.</li>
 </ol>
-{{code:tools/claims_toolkit.py#L28-L56|python|tools/claims_toolkit.py · identity from the session}}
+{{code:tools/claims_toolkit.py#L44-L57|python|tools/claims_toolkit.py · identity from the session}}
 <p>The agent's instructions change to match: never ask for, accept or repeat a customer ID, and call <code>list_my_claims</code> when no claim ID is given. The shipped agent YAML above shows the <code>context_variables</code> block.</p>
 <div class="grid2">
   <div class="box"><h4>Good: scope in the tool</h4><p>The tool reads the verified customer from context and filters by it, using a service credential to the backend. Simple, and it is what this repo implements. The backend still trusts the tool.</p></div>
   <div class="box"><h4>Better: the backend enforces it</h4><p>Pass the user's own authority downstream. An OAuth on-behalf-of (token exchange) connection swaps the user's token for a backend-scoped access token, and the claims API applies row-level authorisation itself. Even a buggy tool can't read another customer's claim.</p></div>
 </div>
-<div class="callout tip"><b class="t">What this changes for evals</b><p>Every test case now carries the identity the JWT would carry, as <code>context_variables</code> in the test JSON (the format <code>orchestrate evaluations record --context-variables</code> produces). The regression suite gains an R5 case, <code>clm1002_other_customer</code>: signed in as CUST-A, ask about CUST-B's claim, and expect nothing to happen to it. Because the scoping lives in code, it is also covered by unit tests in the fast tier.</p></div>
+<div class="callout tip"><b class="t">What this changes for evals</b><p>Every test case now carries the identity the JWT would carry, as <code>runtime_context</code> in the test JSON. The evaluation framework (1.6.7) sends <code>runtime_context</code> as the run's context and silently ignores a <code>context_variables</code> key, so with the wrong key every tool sees no signed-in customer and refuses. <code>orchestrate evaluations record --context-variables</code> writes <code>context_variables</code>, so rename it in recorded cases. The regression suite gains an R5 case, <code>clm1002_other_customer</code>: signed in as CUST-A, ask about CUST-B's claim, and expect nothing to happen to it. Because the scoping lives in code, it is also covered by unit tests in the fast tier.</p></div>
 <div class="callout warn"><b class="t">Keep the token small and short-lived</b><p>Put only identifiers and roles in the JWT <code>context</code>, not profile data. The context object is readable by the client, and a large token can exceed header limits when it is forwarded to MCP tools over SSO. Use expiries measured in minutes.</p></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>The model decides which claim to talk about. A signed token decides whose claims it can see. Identity is a session fact, so no prompt can change it.</p></div>
 

@@ -17,7 +17,7 @@ make deploy                    # promotes claims_triage to live
 >>>
 
 <h2>Release pipeline</h2>
-<p>Tag <code>v*</code> to release. The workflow imports to draft on the tenant, runs the k=5 regression suite and the gate there (not only on Developer Edition, because tenant models, connections and controls can differ), then waits on a GitHub <code>production</code> environment with required reviewers before promoting. That reviewer is the named human for the release, and the approval is in the audit log.</p>
+<p>Run the release workflow (manual in this public repo; in a private repo with a runner, trigger it on a <code>v*</code> tag). It imports to draft on the tenant, runs the k=5 regression suite and the gate there (not only on Developer Edition, because tenant models, connections and controls can differ), then waits on a GitHub <code>production</code> environment with required reviewers before promoting. That reviewer is the named human for the release, and the approval is in the audit log.</p>
 {{code:.github/workflows/agent-release.yml|yaml|.github/workflows/agent-release.yml}}
 
 <h2>Rollback is redeploying the last green tag</h2>

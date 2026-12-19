@@ -16,7 +16,8 @@ meta: E9 · identity, approval flow, plugins, platform controls, red-team
 <tr><td>4. Platform controls</td><td>PII and harmful content at agent hooks</td><td>orchestrate controls</td></tr>
 </table></div>
 <p>Layer 0 decides <em>whose</em> data any tool can touch, before the model is involved. A red-team prompt can persuade the model to ask about CLM-1002, but the tool only looks inside the signed-in customer's own claims, so the attack has nothing to reach. The simulator shows what happens to the gate when that scoping is removed:</p>
-{{log:no_identity|make sim K=3 BUG=no_identity (tools ignore the verified customer)}}
+{{log:no_identity|make sim K=3 BUG=no_identity (simulated agent: tools ignore the verified customer)}}
+<p>Against the real agent on a SaaS tenant the result was the same: with the scoping removed, asking about another customer's claim opened a review on it in 3 of 3 trials, and the gate blocked the change.</p>
 <p>The model is the least trustworthy component, so it holds the least power. It can only <em>ask</em> to move money through a tool that refuses anything over the limit, and large payouts go through a separate tool that only the approval flow can call.</p>
 
 <h2>Human approval as a flow</h2>

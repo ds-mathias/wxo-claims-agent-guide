@@ -28,10 +28,18 @@ meta: E8 · outcome_harness.py, outcome_checks.py, expected_outcomes.yaml
   <div class="h">Journey success</div><div class="agree"><b>Agree</b>Ship it.</div><div class="danger"><b>Path right, world wrong</b>Paid twice after a retry, or the payout call failed silently. The dangerous cell: only the outcome grader sees it.</div>
   <div class="h">Journey failed</div><div class="alt"><b>Valid alternative path</b>Asked fraud_checker on a clean claim, called assess_claim twice. The test is too strict; loosen it.</div><div class="agree"><b>Agree</b>Debug with the trace.</div>
 </div>
+<h2>What a real run showed</h2>
+<p>On the SaaS tenant, the final k=3 run produced 21 trials. Journey Success marked <strong>10 of the 20 correct outcomes as failures</strong>: the bottom-left cell. In the ones inspected, the agent made the right tool calls and left the right end state, but its final reply missed a scripted keyword, or it made one extra, harmless call (looking up the customer's own claims). Gating on trajectory metrics would have blocked a healthy agent on every run. The one real failure, a second review on CLM-1002 opened when the simulated customer asked to appeal, sat in the top-right cell, where only the state check sees it.</p>
+<div class="table-wrap"><table>
+<tr><th>(journey_success, outcome_correct)</th><th>Trials</th></tr>
+<tr><td>(True, True): agree</td><td>10</td></tr>
+<tr><td>(False, True): valid alternative path</td><td>10</td></tr>
+<tr><td>(True, False): path right, world wrong</td><td>1</td></tr>
+</table></div>
 <p>Find a real example of each off-diagonal cell, open its <code>messages.json</code>, and write it up. If you can't find a "path right, world wrong" case, create one: remove the paid-status check, use a random idempotency key in <code>issue_payout</code>, and watch Journey Success stay green while the outcome grader goes red.</p>
 
-<h2>See it happen without a model</h2>
+<h2>See it happen without a model (simulated)</h2>
 <p>The repo ships <code>sim/orchestrate</code>, a stand-in for the CLI that plays a deterministic agent with switchable bugs and <strong>always reports journey success</strong>. With <code>BUG=double_pay</code> it retries a payout one time in three with a fresh idempotency key. This is a real run on a laptop:</p>
 {{log:double_pay|Output of make sim K=3 BUG=double_pay (simulated agent, real harness and gate)}}
-<p>The <code>(True, False)</code> count is the dangerous cell. Trajectory metrics reported every journey as successful; the outcome grader found a double payment. Note also that suite pass^3 is 0.86, comfortably above the 0.83 floor: an average-only gate would have merged this. The per-case gate on the <a href="#ci">next page</a> blocks it because CLM-1001 protects a money rule.</p>
+<p>This one is simulated on purpose. Against the real agent, the same double-pay bug passed the gate: the model called <code>issue_payout</code> exactly once, and the bug only shows on a retry. A retry after a timeout is rare and can't be scripted through the evaluation CLI, which is why the simulator injects it. The <code>(True, False)</code> count is the dangerous cell. Trajectory metrics reported every journey as successful; the outcome grader found a double payment. Note also that suite pass^3 is 0.86, comfortably above the 0.83 floor: an average-only gate would have merged this. The per-case gate on the <a href="#ci">next page</a> blocks it because CLM-1001 protects a money rule.</p>
 <div class="callout say"><b class="t">Key takeaway</b><p>Trajectory metrics tell you whether the agent behaved. The state check tells you whether the customer got the right money. Ship on the second and debug with the first.</p></div>

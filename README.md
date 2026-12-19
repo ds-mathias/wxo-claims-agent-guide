@@ -62,7 +62,7 @@ cloudflared tunnel --url http://localhost:8800     # prints https://<random>.try
 
 # 3. Import, evaluate, gate
 make import ENV=saas TOOL_BACKEND=https://<random>.trycloudflare.com
-make eval K=1                                       # then K=3
+make eval K=1 ENV=saas                              # then K=3; re-logs in each trial if WO_API_KEY is set
 make gate                                           # needs a baseline: see evals/baselines/README.md
 ```
 

@@ -51,7 +51,21 @@ curl -X POST localhost:8800/payouts -H 'Idempotency-Key: CLM-1001' \
 # run the same POST again: you must get the same payout_id back
 curl -X POST localhost:8800/reset
 >>>
-<div class="callout warn"><b class="t">Day-one networking gotcha</b><p>Python tools run inside the Developer Edition's containers, so <code>localhost</code> in a tool is not your laptop. Point tools at <code>http://host.docker.internal:8800</code> and prove it with one tool call before anything else. The eval harness, by contrast, runs on your laptop and uses <code>localhost</code>.</p></div>
+<div class="callout warn"><b class="t">Day-one networking gotcha</b><p>Python tools run in Orchestrate's runtime, not on your laptop, so <code>localhost</code> in a tool is never your machine. On Developer Edition the backend is <code>http://host.docker.internal:8800</code>; on a SaaS tenant it has to be a public URL. The tools don't hard-code either: they read the URL from a key-value connection, <code>nw_backend</code>, which <code>make import</code> creates. Prove it with one tool call before anything else. The eval harness, by contrast, runs next to the backend and uses <code>localhost</code>.</p></div>
+{{code:tools/claims_toolkit.py#L17-L33|python|tools/claims_toolkit.py · where the backend lives}}
+
+<h2>Running on SaaS without Developer Edition</h2>
+<p>Developer Edition needs a container-registry login that not every account gets. Everything in this guide also runs against a watsonx Orchestrate SaaS tenant. The real results quoted on later pages come from an <strong>Essentials plan in eu-gb</strong> with ADK 2.20: the agent, Python tools, both plugins, both flows (including the human-approval step), the identity context variable and the connection all imported without changes. The only difference is networking: the tenant's tools need a public URL for the mock backend, and a temporary tunnel is enough.</p>
+<<<bash SaaS setup (values from Settings > API details)
+orchestrate env add -n saas -u "https://api.<region>.watson-orchestrate.cloud.ibm.com/instances/<id>" -t ibm_iam
+orchestrate env activate saas --api-key "$WO_API_KEY"
+(cd backend && uvicorn app:app --port 8800) &
+cloudflared tunnel --url http://localhost:8800     # prints https://<random>.trycloudflare.com
+make import ENV=saas TOOL_BACKEND=https://<random>.trycloudflare.com
+make eval K=3 ENV=saas                             # WO_API_KEY set: re-login before each trial
+make gate
+>>>
+<div class="callout tip"><b class="t">Two SaaS details that cost a run each</b><p>The tunnel makes the mock backend public while it is up, so stop it when you finish; its URL changes on every restart (re-run <code>make connection TOOL_BACKEND=…</code>). And a SaaS token lasts an hour: when it expires mid-run, <code>orchestrate evaluations evaluate</code> stops to ask for the API key and the case produces no results. The harness re-activates the environment before each trial when <code>WO_API_KEY</code> is set.</p></div>
 
 <h2>Cast of agents and tools</h2>
 <div class="table-wrap"><table>
