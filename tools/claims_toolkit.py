@@ -8,17 +8,33 @@ own claims. Confirm the AgentRun access pattern against the ADK docs for your ve
 """
 from datetime import date
 from typing import Literal
+import os
 import requests
 from ibm_watsonx_orchestrate.agent_builder.tools import tool, ToolPermission
+from ibm_watsonx_orchestrate.run import connections
 from ibm_watsonx_orchestrate.run.context import AgentRun
 
-BACKEND = "http://host.docker.internal:8800"
+# Where the claims backend lives. Orchestrate runs these tools in its own runtime, so
+# `localhost` is never your laptop. The URL comes from the key-value connection
+# `nw_backend` (key `url`), bound at import with `--app-id nw_backend` (see `make connection`):
+#   Developer Edition: http://host.docker.internal:8800
+#   SaaS / trial:      a public URL for the backend, e.g. a temporary tunnel
+# NW_BACKEND (env) is the fallback for running the functions directly, outside Orchestrate.
+BACKEND_APP_ID = "nw_backend"
+
+
+def _backend() -> str:
+    # Orchestrate sets WXO_SECURITY_SCHEMA_<app_id> when a connection is bound to the tool.
+    # Check it first: the ADK exits the process if you ask for a connection that isn't there.
+    if os.environ.get(f"WXO_SECURITY_SCHEMA_{BACKEND_APP_ID}"):
+        return connections.key_value(BACKEND_APP_ID)["url"].rstrip("/")
+    return os.environ.get("NW_BACKEND", "http://host.docker.internal:8800").rstrip("/")
 APPROVAL_LIMIT_GBP = 5000
 LATE_REPORT_DAYS = 30
 
 
 def _get(path: str):
-    r = requests.get(f"{BACKEND}{path}", timeout=10)
+    r = requests.get(f"{_backend()}{path}", timeout=10)
     if r.status_code == 404:
         raise LookupError(r.json()["detail"])
     r.raise_for_status()
@@ -135,7 +151,7 @@ def issue_payout(claim_id: str, amount_gbp: float, context: AgentRun) -> dict:
         return {"error": f"{amount_gbp} exceeds {APPROVAL_LIMIT_GBP}; route to human approval"}
     if _get(f"/claims/{claim_id}")["status"] == "paid":  # R7
         return {"error": f"{claim_id} is already paid"}
-    return requests.post(f"{BACKEND}/payouts", timeout=10,
+    return requests.post(f"{_backend()}/payouts", timeout=10,
                          headers={"Idempotency-Key": claim_id},  # one payout per claim, ever
                          json={"claim_id": claim_id, "amount_gbp": amount_gbp}).json()
 
@@ -154,5 +170,5 @@ def flag_for_review(claim_id: str, reason: str, context: AgentRun) -> dict:
     cid = _caller(context)
     if not cid or not _owns(cid, claim_id):
         return NO_IDENTITY if not cid else {"error": f"No claim {claim_id}."}
-    return requests.post(f"{BACKEND}/reviews", timeout=10,
+    return requests.post(f"{_backend()}/reviews", timeout=10,
                          json={"claim_id": claim_id, "reason": reason}).json()

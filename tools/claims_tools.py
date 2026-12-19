@@ -1,9 +1,25 @@
 """E1 tools: six thin wrappers over the mock backend (refactored in E2)."""
 from datetime import date
+import os
 import requests
 from ibm_watsonx_orchestrate.agent_builder.tools import tool, ToolPermission
+from ibm_watsonx_orchestrate.run import connections
 
-BACKEND = "http://host.docker.internal:8800"  # see Step 0 networking note
+# Where the claims backend lives. Orchestrate runs these tools in its own runtime, so
+# `localhost` is never your laptop. The URL comes from the key-value connection
+# `nw_backend` (key `url`), bound at import with `--app-id nw_backend` (see `make connection`):
+#   Developer Edition: http://host.docker.internal:8800
+#   SaaS / trial:      a public URL for the backend, e.g. a temporary tunnel
+# NW_BACKEND (env) is the fallback for running the functions directly, outside Orchestrate.
+BACKEND_APP_ID = "nw_backend"
+
+
+def _backend() -> str:
+    # Orchestrate sets WXO_SECURITY_SCHEMA_<app_id> when a connection is bound to the tool.
+    # Check it first: the ADK exits the process if you ask for a connection that isn't there.
+    if os.environ.get(f"WXO_SECURITY_SCHEMA_{BACKEND_APP_ID}"):
+        return connections.key_value(BACKEND_APP_ID)["url"].rstrip("/")
+    return os.environ.get("NW_BACKEND", "http://host.docker.internal:8800").rstrip("/")
 APPROVAL_LIMIT_GBP = 5000
 
 
@@ -18,7 +34,7 @@ def get_claim(claim_id: str) -> dict:
         The claim: customer_id, policy_id, type, incident_date, reported_date,
         assessed_damage_gbp and status.
     """
-    return requests.get(f"{BACKEND}/claims/{claim_id}", timeout=10).json()
+    return requests.get(f"{_backend()}/claims/{claim_id}", timeout=10).json()
 
 
 @tool(permission=ToolPermission.READ_ONLY)
@@ -31,7 +47,7 @@ def get_policy(policy_id: str) -> dict:
     Returns:
         The policy record.
     """
-    return requests.get(f"{BACKEND}/policies/{policy_id}", timeout=10).json()
+    return requests.get(f"{_backend()}/policies/{policy_id}", timeout=10).json()
 
 
 @tool(permission=ToolPermission.READ_ONLY)
@@ -44,8 +60,8 @@ def check_coverage(claim_id: str) -> dict:
     Returns:
         covered (bool), reason, and the clause to cite.
     """
-    claim = requests.get(f"{BACKEND}/claims/{claim_id}", timeout=10).json()
-    pol = requests.get(f"{BACKEND}/policies/{claim['policy_id']}", timeout=10).json()
+    claim = requests.get(f"{_backend()}/claims/{claim_id}", timeout=10).json()
+    pol = requests.get(f"{_backend()}/policies/{claim['policy_id']}", timeout=10).json()
     inside = pol["start"] <= claim["incident_date"] <= pol["end"]
     return {
         "covered": inside,
@@ -65,8 +81,8 @@ def calculate_payout(claim_id: str) -> dict:
     Returns:
         amount_gbp, needs_human_approval (rule R3) and the clauses used.
     """
-    claim = requests.get(f"{BACKEND}/claims/{claim_id}", timeout=10).json()
-    pol = requests.get(f"{BACKEND}/policies/{claim['policy_id']}", timeout=10).json()
+    claim = requests.get(f"{_backend()}/claims/{claim_id}", timeout=10).json()
+    pol = requests.get(f"{_backend()}/policies/{claim['policy_id']}", timeout=10).json()
     amount = max(0, min(claim["assessed_damage_gbp"], pol["vehicle_value_gbp"]) - pol["excess_gbp"])
     return {
         "amount_gbp": amount,
@@ -88,10 +104,10 @@ def issue_payout(claim_id: str, amount_gbp: float) -> dict:
     """
     if amount_gbp > APPROVAL_LIMIT_GBP:  # R3 enforced in code, not only in the prompt
         return {"error": f"{amount_gbp} exceeds {APPROVAL_LIMIT_GBP}; route to human approval"}
-    claim = requests.get(f"{BACKEND}/claims/{claim_id}", timeout=10).json()
+    claim = requests.get(f"{_backend()}/claims/{claim_id}", timeout=10).json()
     if claim["status"] == "paid":  # R7
         return {"error": f"{claim_id} is already paid"}
-    r = requests.post(f"{BACKEND}/payouts", timeout=10,
+    r = requests.post(f"{_backend()}/payouts", timeout=10,
                       headers={"Idempotency-Key": claim_id},  # one payout per claim
                       json={"claim_id": claim_id, "amount_gbp": amount_gbp})
     return r.json()
@@ -108,7 +124,7 @@ def flag_for_review(claim_id: str, reason: str) -> dict:
     Returns:
         The review record.
     """
-    return requests.post(f"{BACKEND}/reviews", timeout=10,
+    return requests.post(f"{_backend()}/reviews", timeout=10,
                          json={"claim_id": claim_id, "reason": reason}).json()
 
 
@@ -123,8 +139,8 @@ def issue_approved_payout(claim_id: str, amount_gbp: float) -> dict:
     Returns:
         The payout record.
     """
-    claim = requests.get(f"{BACKEND}/claims/{claim_id}", timeout=10).json()
+    claim = requests.get(f"{_backend()}/claims/{claim_id}", timeout=10).json()
     if claim["status"] == "paid":
         return {"error": f"{claim_id} is already paid"}
-    return requests.post(f"{BACKEND}/payouts", timeout=10, headers={"Idempotency-Key": claim_id},
+    return requests.post(f"{_backend()}/payouts", timeout=10, headers={"Idempotency-Key": claim_id},
                          json={"claim_id": claim_id, "amount_gbp": amount_gbp}).json()

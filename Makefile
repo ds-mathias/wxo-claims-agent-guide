@@ -5,8 +5,11 @@ FLOOR  ?= 0.83
 OUT    ?= evals/results/ci
 PY     ?= python
 BASELINE ?= evals/baselines/regression.csv
+# Where the Orchestrate-hosted tools reach the mock backend (stored in the nw_backend connection).
+# Developer Edition: the default. SaaS/trial: a public URL, e.g. a cloudflared tunnel (see README).
+TOOL_BACKEND ?= http://host.docker.internal:8800
 
-.PHONY: unit contract contract-update manifest import eval gate capability redteam rebaseline deploy rollback sim
+.PHONY: unit contract contract-update manifest connection import eval gate capability redteam rebaseline deploy rollback sim
 
 # ---- Tier 1 and 2: deterministic, no LLM, seconds ---------------------------------
 unit:
@@ -22,10 +25,17 @@ manifest:
 	$(PY) evals/manifest.py write $(OUT)/manifest.json
 
 # ---- Tier 3: agent evals against an Orchestrate environment ------------------------
-import:
+connection:                 # key-value connection nw_backend: url=$(TOOL_BACKEND), draft and live
 	orchestrate env activate $(ENV)
-	orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt
-	orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt
+	-orchestrate connections add -a nw_backend
+	for e in draft live; do \
+	  orchestrate connections configure -a nw_backend --env $$e --type team --kind key_value && \
+	  orchestrate connections set-credentials -a nw_backend --env $$e -e "url=$(TOOL_BACKEND)" || exit 1; \
+	done
+
+import: connection
+	orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt --app-id nw_backend
+	orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend
 	orchestrate tools import -k python -f controls/plugins.py
 	PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py
 	PYTHONPATH=tools orchestrate tools import -k flow -f flows/decision_letter_flow.py
