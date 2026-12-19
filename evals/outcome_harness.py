@@ -23,17 +23,28 @@ def journey_success(run_dir: str):
     return None   # the run crashed: count as a failure and read the logs
 
 
+def refresh_login(env: str | None):
+    """SaaS tokens last an hour and `evaluations evaluate` asks for the API key on a
+    terminal when one expires, which fails mid-run. Re-activate with WO_API_KEY first."""
+    key = os.environ.get("WO_API_KEY")
+    if env and env != "local" and key:
+        subprocess.run(["orchestrate", "env", "activate", env, "--api-key", key],
+                       check=False, stdout=subprocess.DEVNULL)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--k", type=int, default=5)
     ap.add_argument("--suite", default="regression", choices=["regression", "capability", "all"])
     ap.add_argument("--out", default="evals/results/e8")
     ap.add_argument("--config", default="evals/config.yaml")
+    ap.add_argument("--env", default=None, help="Orchestrate env to re-activate each trial (needs WO_API_KEY)")
     a = ap.parse_args()
 
     cases = load(suite=a.suite)
     rows = []
     for trial in range(1, a.k + 1):
+        refresh_login(a.env)
         for case, spec in cases.items():
             test_file = f"{TEST_DIRS[spec['suite']]}/{case}.json"
             base = {"case": case, "suite": spec["suite"], "rules": " ".join(spec.get("rules", [])),

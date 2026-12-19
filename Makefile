@@ -42,7 +42,7 @@ import: connection
 	orchestrate agents import -f agents/claims_triage.yaml
 
 eval: manifest
-	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) | tee $(OUT)/harness.log
+	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) --env $(ENV) | tee $(OUT)/harness.log
 
 gate:                       # per-case comparison with the main-branch baseline, plus a floor
 	$(PY) evals/compare_baseline.py $(BASELINE) $(OUT)/outcomes.csv \
