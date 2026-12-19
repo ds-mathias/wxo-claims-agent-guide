@@ -7,7 +7,7 @@ PY     ?= python
 BASELINE ?= evals/baselines/regression.csv
 # Where the Orchestrate-hosted tools reach the mock backend (stored in the nw_backend connection).
 # Developer Edition: the default. SaaS/trial: a public URL, e.g. a cloudflared tunnel (see README).
-TOOL_BACKEND ?= http://host.docker.internal:8800
+TOOL_BACKEND := $(or $(TOOL_BACKEND),http://host.docker.internal:8800)
 
 .PHONY: unit contract contract-update manifest connection import eval gate capability redteam rebaseline deploy rollback sim
 

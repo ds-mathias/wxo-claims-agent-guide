@@ -12,6 +12,9 @@ jobs:
     env:
       WO_INSTANCE_URL: ${{ secrets.WO_INSTANCE_URL }}
       WO_API_KEY: ${{ secrets.WO_API_KEY }}
+      # Public URL the tenant's tools use to reach the claims backend (repository variable).
+      # Required on SaaS: Orchestrate-hosted tools cannot reach the runner's localhost.
+      TOOL_BACKEND: ${{ vars.NW_TOOL_BACKEND }}
     steps:
       - uses: actions/checkout@v4
       - run: pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
