@@ -1,9 +1,14 @@
 # Tag v* to release: import to the tenant's draft environment, re-run the gate there,
 # wait for a named human (GitHub environment protection), then promote to live.
 name: agent-release
+# MANUAL ONLY in this public repo. The agent-eval job runs on a self-hosted runner, and on a
+# public repository a pull request from anyone's fork could run code on that machine; with no
+# runner registered, scheduled runs would also queue forever. Run it from the Actions tab
+# (workflow_dispatch). In a private repo with a runner, restore the tag trigger shown below.
 on:
-  push:
-    tags: ["v*"]
+  # push:
+  #   tags: ["v*"]
+  workflow_dispatch:
 
 jobs:
   draft-eval:
