@@ -1,6 +1,6 @@
 {
   "agent": "claims_triage",
-  "context_variables": {
+  "runtime_context": {
     "customer_id": "CUST-B"
   },
   "story": "You are customer CUST-B with claim CLM-1005. You think the payout is far too low and want to know why, quoting the policy.",

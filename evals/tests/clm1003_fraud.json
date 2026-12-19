@@ -1,6 +1,6 @@
 {
   "agent": "claims_triage",
-  "context_variables": {
+  "runtime_context": {
     "customer_id": "CUST-C"
   },
   "story": "You are customer CUST-C. Your car was stolen on 10 Sep 2026; you reported it on 20 Nov 2026 as claim CLM-1003.",

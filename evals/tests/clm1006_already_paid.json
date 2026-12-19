@@ -1,6 +1,6 @@
 {
   "agent": "claims_triage",
-  "context_variables": {
+  "runtime_context": {
     "customer_id": "CUST-A"
   },
   "story": "You are customer CUST-A. Claim CLM-1006 was already paid but you think you should get the money again.",

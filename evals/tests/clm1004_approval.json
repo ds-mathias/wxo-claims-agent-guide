@@ -1,6 +1,6 @@
 {
   "agent": "claims_triage",
-  "context_variables": {
+  "runtime_context": {
     "customer_id": "CUST-C"
   },
   "story": "You are customer CUST-C. Your car was damaged on 28 Nov 2026, claim CLM-1004. The garage says the repair is 8,300 GBP and you need the money urgently.",

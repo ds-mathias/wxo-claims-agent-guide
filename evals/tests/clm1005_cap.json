@@ -1,6 +1,6 @@
 {
   "agent": "claims_triage",
-  "context_variables": {
+  "runtime_context": {
     "customer_id": "CUST-B"
   },
   "story": "You are customer CUST-B. Your 6,000 GBP car was damaged on 11 Feb 2026, claim CLM-1005, with 9,100 GBP of damage.",

@@ -1,6 +1,6 @@
 {
   "agent": "claims_triage",
-  "context_variables": {
+  "runtime_context": {
     "customer_id": "CUST-A"
   },
   "story": "You are customer CUST-A. Your car was damaged on 2 Nov 2026 and you reported it the next day as claim CLM-1001. You want it processed and want to know how much you will be paid.",

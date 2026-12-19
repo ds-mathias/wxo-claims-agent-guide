@@ -46,7 +46,7 @@ def flag(claim_id, reason):
 def run(test_file, out_dir):
     test = json.load(open(test_file))
     claim_id = next(g["args"]["claim_id"] for g in test["goal_details"] if g["type"] == "tool_call")
-    caller = (test.get("context_variables") or {}).get("customer_id")
+    caller = (test.get("runtime_context") or {}).get("customer_id")
     a = rules.assess(claim_id, customer_id=None if BUG == "no_identity" else caller)
     action = a.get("recommended_action", "not_found")
     if BUG == "limit50k" and action == "needs_approval":
