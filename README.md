@@ -40,6 +40,40 @@ in your Orchestrate credentials. Start Developer Edition with `orchestrate serve
 run the mock backend (`cd backend && uvicorn app:app --host 0.0.0.0 --port 8800`), then
 `make import eval gate`.
 
+## Running on watsonx Orchestrate SaaS (no Developer Edition)
+
+Developer Edition needs a registry login that not every account gets. Everything here
+also runs against a SaaS tenant (tested on an Essentials plan in `eu-gb`, ADK 2.20):
+agent, tools, flows, plugins and the identity context variable all import.
+
+The catch is networking. Tools run in IBM's cloud, so they cannot reach `localhost`.
+They read the backend URL from a key-value connection, `nw_backend`, that
+`make import` creates; on SaaS point it at a public URL. A temporary tunnel is enough:
+
+```bash
+# 1. Use Python 3.11-3.13 and connect the CLI to your tenant (Settings > API details)
+pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
+orchestrate env add -n saas -u "https://api.<region>.watson-orchestrate.cloud.ibm.com/instances/<id>" -t ibm_iam
+orchestrate env activate saas --api-key "<your-api-key>"
+
+# 2. Run the mock backend and expose it (brew install cloudflared)
+(cd backend && uvicorn app:app --port 8800) &
+cloudflared tunnel --url http://localhost:8800     # prints https://<random>.trycloudflare.com
+
+# 3. Import, evaluate, gate
+make import ENV=saas TOOL_BACKEND=https://<random>.trycloudflare.com
+make eval K=1                                       # then K=3
+make gate                                           # needs a baseline: see evals/baselines/README.md
+```
+
+The harness itself talks to the backend on `localhost` (`NW_BACKEND`, default
+`http://localhost:8800`) to reset it and read the end state. While the tunnel is up the
+mock backend is public, so stop it when you finish. The URL changes on every restart:
+re-run `make connection TOOL_BACKEND=...`. To remove everything afterwards:
+`orchestrate agents remove -n claims_triage -k native`, then `orchestrate tools remove -n <tool>`
+for each tool in `tools/`, `controls/plugins.py` and `flows/`, and
+`orchestrate connections remove -a nw_backend`.
+
 ## Versions
 
 Code targets ADK 2.20 and evaluation framework 1.6.7, checked against the package source in
