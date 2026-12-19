@@ -77,7 +77,7 @@ rollback:                   # make rollback TAG=v1.4.0 ENV=trial : redeploy the 
 # ---- Local dry run: the whole loop with a simulated agent, no Orchestrate needed ----
 # make sim                    correct agent: gate passes (first run writes evals/baselines/sim.csv)
 # make sim BUG=limit50k       R3 regression in tool code: gate fails on clm1004/clm1005
-# make sim BUG=prompt_only    prompt guard removed: gate still passes (tool code holds)
+# make sim BUG=docstring_only the docstring's limit line removed: gate still passes (tool code holds)
 # make sim BUG=double_pay     R7 regression the trajectory metrics cannot see
 # make sim BUG=no_identity    tools ignore the signed-in customer: R5 regression
 BUG ?= none

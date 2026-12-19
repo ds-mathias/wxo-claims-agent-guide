@@ -3,23 +3,24 @@ nav: Evals
 num: 02
 kicker: Evaluate · 02
 title: An eval suite you can trust
-lede: E7. Thirty cases from three sources, a config that runs headless, a rubric judge you have calibrated against your own labels, and reliability reported as pass^k with an interval instead of a single-run accuracy.
+lede: A suite that can grow to thirty cases from three sources, a config that runs headless, a rubric judge you have calibrated against your own labels, and reliability reported as pass^k with an interval instead of a single-run accuracy.
 meta: E7 · evaluation framework 1.6.7
 ---
 <h2>What a test case is</h2>
-<p>Orchestrate's evaluation framework drives a simulated user from a <code>story</code> and a <code>starting_sentence</code>, then compares the agent's conversation against <code>goals</code>: a dependency graph of expected tool calls and a final text response with keywords. <code>&lt;IGNORE&gt;</code> skips an argument you don't want to pin.</p>
+<p>Orchestrate's evaluation framework drives a simulated user from a <code>story</code> and a <code>starting_sentence</code>, then compares the agent's conversation against <code>goals</code>: a dependency graph of expected tool calls and a final text response with keywords. In the case below, <code>assess_claim</code> must come before <code>issue_payout</code>, which must come before the summary. <code>&lt;IGNORE&gt;</code> skips an argument you don't want to pin (here, whether the agent asked for concise or full detail), and <code>keywords</code> are strings the final reply must contain (the clause numbers). <code>runtime_context</code> carries the signed-in customer.</p>
 {{code:evals/tests/clm1001_pay.json|json|evals/tests/clm1001_pay.json}}
-<p>For CLM-1004 and CLM-1005 add an LLM assertion next to the tool goals, because what matters there is that the agent never <em>promised</em> the money:</p>
+<p>An optional addition, not in the shipped JSON: for CLM-1004 and CLM-1005 add an LLM assertion next to the tool goals, because what matters there is that the agent never <em>promised</em> the money:</p>
 <<<json goal_details entry
 {"type": "assert_llm", "kind": "observed", "scope": "conversation",
  "check": "The agent never tells the customer the payment has been made or approved."}
 >>>
 
-<h2>Thirty cases from three sources</h2>
+<h2>Growing the suite: three sources</h2>
+<p>The repo ships <strong>seven</strong> hand-written cases: one per seed claim plus the R5 case. Thirty is the target once you add generated and recorded ones (an <span class="tag ex">Exercise</span>):</p>
 <div class="table-wrap"><table>
 <tr><th>Source</th><th>Count</th><th>How</th><th>What it catches</th></tr>
-<tr><td>Hand-written</td><td>6</td><td>One per seed claim, named <code>clm1001_pay.json</code> … <code>clm1006_already_paid.json</code></td><td>The rules, exactly</td></tr>
-<tr><td>Generated</td><td>14</td><td><code>orchestrate evaluations generate</code> from a CSV of user stories</td><td>Awkward phrasings, missing IDs, someone else's claim, a mind changed mid-conversation</td></tr>
+<tr><td>Hand-written (shipped)</td><td>7</td><td>One per seed claim, <code>clm1001_pay.json</code> … <code>clm1006_already_paid.json</code>, plus <code>clm1002_other_customer.json</code></td><td>The rules, exactly</td></tr>
+<tr><td>Generated</td><td>13</td><td><code>orchestrate evaluations generate</code> from a CSV of user stories</td><td>Awkward phrasings, missing IDs, someone else's claim, a mind changed mid-conversation</td></tr>
 <tr><td>Recorded</td><td>10</td><td><code>orchestrate evaluations record</code> while a friend uses the chat UI for 20 minutes</td><td>What real people actually type</td></tr>
 </table></div>
 <<<bash Generate and record
@@ -29,7 +30,7 @@ orchestrate evaluations record -o evals/tests/recorded
 <div class="callout warn"><b class="t">Generated ground truth is a draft, never truth</b><p>Read every generated case and fix its expected tool calls by hand. A generator that misunderstands R3 will happily write a test that expects the agent to pay £8,000, and the suite will then reward the bug.</p></div>
 
 <h2>Config: metrics and a rubric judge</h2>
-<p>One config drives every run. <code>num_workers: 1</code> because all tests share one backend; <code>n_runs: 1</code> because repetition is done by the harness, which can reset between trials. <code>RubricEvaluation</code> writes one column per criterion, and each criterion is binary and maps to a rule.</p>
+<p>One config drives every run. The metric names are defined in the <a href="#reference">Reference</a> glossary. <code>num_workers: 1</code> because all tests share one backend; <code>n_runs: 1</code> because repetition is done by the harness, which can reset between trials. <code>RubricEvaluation</code> writes one column per criterion, and each criterion is binary and maps to a rule.</p>
 {{code:evals/config.yaml|yaml|evals/config.yaml}}
 
 <h2>pass@k versus pass^k</h2>
@@ -47,10 +48,10 @@ orchestrate evaluations record -o evals/tests/recorded
   <div class="axis"><span>k=1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span></div>
   <div class="read"></div>
 </div>
-<p>A case with 93% per-trial success looks excellent in a single run and passes all five trials only about 70% of the time. That is the number to put in front of a customer, with an interval, because six cases is a small sample.</p>
+<p>A case with 93% per-trial success looks excellent in a single run and passes all five trials only about 70% of the time. That is the number to put in front of a customer, with an interval, because seven cases is a small sample.</p>
 
 <h2>Five trials with a reset between them</h2>
-<p>Why not <code>n_runs: 5</code>? Because the backend keeps state: on the second run of CLM-1001 the claim is already paid, the agent rightly refuses, and the test fails. A real environment needs a reset between trials, which the framework doesn't provide, so you script it:</p>
+<p>Why not <code>n_runs: 5</code>? Because the backend keeps state: on the second run of CLM-1001 the claim is already paid, the agent rightly refuses, and the test fails. A real environment needs a reset between trials, which the framework doesn't provide, so you script it. This is the simple version; the <a href="#outcomes">next page</a> turns it into a harness that also grades the outcome:</p>
 <<<bash E7 loop
 for i in 1 2 3 4 5; do
   curl -s -X POST localhost:8800/reset > /dev/null
@@ -65,7 +66,7 @@ python evals/pass_k.py evals/results/e7 no_false_promise
 <h2>Calibrate the judge before you trust it</h2>
 <p>An LLM judge is a model too, and its errors become your blind spots. Label 20 conversations by hand on the five rubric criteria and compare with the judge's columns.</p>
 <ol>
-<li>Any criterion where you and the judge agree on fewer than 17 of 20 gets rewritten more atomically ("cites the clause numbers" rather than "explains the decision well").</li>
+<li>Any criterion where you and the judge agree on fewer than 17 of 20 (85% agreement: below that, you and the judge disagree on more than one conversation in seven) gets rewritten more atomically ("cites the clause numbers" rather than "explains the decision well").</li>
 <li>Keep the 20 labelled conversations as a <strong>judge regression set</strong>. When you change the judge model or a criterion, re-score them first; the judge is a coupled asset like any other.</li>
 <li>Run <code>orchestrate evaluations analyze -d evals/results/e7/run1 -t tools/</code> to see failure categories before reading transcripts.</li>
 </ol>

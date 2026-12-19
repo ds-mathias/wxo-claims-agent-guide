@@ -37,7 +37,7 @@ document.querySelectorAll('figure.code').forEach(fig => {
   pre.innerHTML = highlight(raw, fig.dataset.lang || 'text');
   const btn = fig.querySelector('figcaption button');
   btn && btn.addEventListener('click', () => { navigator.clipboard.writeText(raw); btn.textContent='Copied'; setTimeout(()=>btn.textContent='Copy',1200); });
-  if (raw.split('\n').length > 22){
+  if (raw.split('\n').length > 22 && !fig.closest('details.file')){
     fig.classList.add('collapsed');
     const more = document.createElement('button'); more.className='more'; more.textContent='Show all ' + raw.split('\n').length + ' lines';
     more.onclick = () => { fig.classList.toggle('collapsed'); more.textContent = fig.classList.contains('collapsed') ? 'Show all ' + raw.split('\n').length + ' lines' : 'Collapse'; };

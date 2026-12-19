@@ -3,9 +3,11 @@ nav: Harness
 num: 08
 kicker: Architecture · 08
 title: Native agent or custom harness?
-lede: When does the platform's built-in agent loop stop being enough, and what do you gain by writing your own plan, act and verify harness? The answer comes from running both through the same front door and the same outcome suite.
+lede: When does the platform's built-in agent loop stop being enough, and what do you gain by writing your own plan, act and verify harness? This page is a design for answering that: run both through the same front door and the same outcome suite.
 meta: E11 · external/claims_lg/main.py, imported as an external LangGraph agent
 ---
+<div class="callout warn"><b class="t">Design sketch, not yet run</b><p><span class="tag sketch">Design sketch</span> The harness below shows the shape: plan, act, verify, retry. The model call (<code>llm()</code>) and the executor are stubs you fill in, and there are no results for it in this guide. Treat it as the starting point for an experiment.</p></div>
+
 <h2>The question</h2>
 <p>Every enterprise agent programme eventually asks whether the platform will limit it. Orchestrate's native <code>react_core</code> agent is quick to build and change, and it comes with tracing, guardrail hooks, red-teaming and channels. A custom harness gives you control over the loop itself. The most valuable thing it adds is a <strong>verify</strong> step that re-reads the system of record after acting and retries on a mismatch, which a native agent can't express.</p>
 <p>This doesn't have to be an either/or choice. Orchestrate imports LangGraph agents as collaborators, so a custom harness can sit behind the same front door and run with the same identity context, plugins and controls. It can also be held to the same release gate. That makes the comparison fair, and it can be measured.</p>
@@ -13,7 +15,7 @@ meta: E11 · external/claims_lg/main.py, imported as an external LangGraph agent
 <h2>The harness</h2>
 <p>Plan, act, verify, then retry or respond. The planner turns <code>assess_claim</code>'s recommendation into a fixed step list. The executor runs deterministic tool calls. The verifier reads <code>/state</code> and checks the end state against the plan, using the same logic as the outcome grader.</p>
 {{code:external/claims_lg/main.py|python|external/claims_lg/main.py · plan → act → verify → retry}}
-<p>Three properties make this harness production-grade rather than a demo:</p>
+<p>Three properties it is designed to have, which a production version would need:</p>
 <ul>
 <li><strong>Context isolation.</strong> fraud_checker is called as a sub-agent with only the claim ID, not the conversation, so it can't be steered by anything the customer said.</li>
 <li><strong>Same safety rails.</strong> Approvals route to the human approval flow, every write carries an idempotency key, and the verified <code>customer_id</code> from the session scopes every lookup, as in the native tools. Check how your ADK version passes session context to an imported agent before relying on it.</li>

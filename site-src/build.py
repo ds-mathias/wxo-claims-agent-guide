@@ -51,21 +51,33 @@ def code_figure(src: str, lang: str, caption: str) -> str:
 
 def expand(body: str) -> str:
     def file_ref(m):
-        spec, lang, caption = m.group(1), m.group(2), m.group(3)
+        spec, lang, caption, mode = m.group(1), m.group(2), m.group(3), m.group(4)
         path, _, rng = spec.partition("#")
         lines = open(os.path.join(ROOT, path)).read().splitlines()
         if rng:
             a, b = (int(x) for x in re.findall(r"\d+", rng))
             lines = lines[a - 1:b]
-        return code_figure("\n".join(lines), lang, caption)
-    body = re.sub(r"\{\{code:([^|}]+)\|([^|}]+)\|([^}]+)\}\}", file_ref, body)
+        fig = code_figure("\n".join(lines), lang, caption)
+        if mode == "hidden":   # whole file behind a toggle: {{code:path|lang|caption|hidden}}
+            return (f'<details class="file"><summary>Show full file: {html.escape(path)} '
+                    f'({len(lines)} lines)</summary>{fig}</details>')
+        return fig
+    body = re.sub(r"\{\{code:([^|}]+)\|([^|}]+)\|([^|}]+)(?:\|(\w+))?\}\}", file_ref, body)
 
     def log_ref(m):
-        txt = open(os.path.join(HERE, "logs", m.group(1) + ".log")).read()
+        name, caption, mode = m.group(1), m.group(2), m.group(3) or "full"
+        txt = open(os.path.join(HERE, "logs", name + ".log")).read()
         txt = re.sub(r"(?s)\{\n  \"model\".*?\n\}\n", "", txt)          # drop the manifest dump
-        txt = txt.replace("/tmp/sim_" + m.group(1), "evals/results/ci")
-        return code_figure(txt, "text", m.group(2))
-    body = re.sub(r"\{\{log:([^|}]+)\|([^}]+)\}\}", log_ref, body)
+        txt = txt.replace("/tmp/sim_" + name, "evals/results/ci")
+        lines = [l for l in txt.splitlines() if not l.startswith("make: [")]   # make's "Error 2 (ignored)"
+        if mode == "gate":       # just the report a reviewer reads
+            lines = lines[next(i for i, l in enumerate(lines) if l.startswith("## Agent")):]
+        elif mode == "harness":  # trials and pass^k, before the gate is introduced
+            a = next(i for i, l in enumerate(lines) if l.startswith("trial"))
+            b = next(i for i, l in enumerate(lines) if l.startswith("(journey"))
+            lines = lines[a:b + 1]
+        return code_figure("\n".join(lines), "text", caption)
+    body = re.sub(r"\{\{log:([^|}]+)\|([^|}]+)(?:\|(\w+))?\}\}", log_ref, body)
 
     def block(m):
         return code_figure(m.group(3), m.group(1), m.group(2).strip() or m.group(1))

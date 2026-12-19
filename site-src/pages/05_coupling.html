@@ -4,7 +4,7 @@ num: 04
 kicker: Regression · 04
 title: The coupling problem
 lede: How do you add capability without breaking the original tasks? Start by admitting that an agent is not one artifact. It is a bill of materials, and every line of it changes what the model does.
-meta: New in this guide · evals/manifest.py, contract snapshot, capability vs regression suites
+meta: evals/manifest.py, contract snapshot, capability vs regression suites
 ---
 <h2>An agent is a bill of materials</h2>
 <p>In ordinary software, a change to one module rarely changes the behaviour of an unrelated one. In an agent, almost everything flows into a single place: the model's context. The instructions, every tool's name, parameters and docstring, the knowledge base chunks, the collaborators' descriptions and the guardrails' rewrites all land in the same prompt, and the model decides what to do with all of them at once. So the unit of change is small and the blast radius is large.</p>
@@ -21,6 +21,7 @@ meta: New in this guide · evals/manifest.py, contract snapshot, capability vs r
 <tr><td>Collaborators</td><td>External agents</td><td>Routing by description</td><td>A new collaborator's description overlaps fraud_checker's; routing accuracy drops</td></tr>
 <tr><td>Eval suite</td><td>Tests, checks, judge</td><td>Defines what "regressed" means</td><td>A test is "fixed" in the same PR as the behaviour change it was meant to catch</td></tr>
 </table></div>
+<p>The table lists ten assets by how they reach the model. <code>evals/manifest.py</code> fingerprints eleven classes, grouped slightly differently: it splits the agent YAML into model, instructions and the rest of the config, adds the backend, and folds identity into the tool contract. The interactive map below shows the eight a pull request most often touches.</p>
 
 <h2>Explore the blast radius</h2>
 <p>The same impact map drives CI. Pick an asset:</p>
@@ -45,6 +46,7 @@ changed asset classes: model, tool_contract, tool_code
   tool_code      -> unit, regression k=3
 required suites: capability; contract; contract (re-approve snapshot); latency+cost; redteam; regression k=5; rubric; unit
 >>>
+<p>When asset classes ask for different things, the strictest requirement wins: this PR runs the regression suite at k=5, and the tool-contract snapshot must be re-approved.
 {{code:evals/manifest.py#L19-L33|python|evals/manifest.py · the impact map}}
 <div class="callout tip"><b class="t">Why separate hashes</b><p>A single hash of the repo tells you something changed. Separate hashes tell you <em>what kind</em> of thing changed, which decides how expensive the check must be. A backend-only change needs unit tests; a model swap needs everything, including cost and latency.</p></div>
 

@@ -51,6 +51,7 @@ def verify(state: State) -> dict:
     """Verifier: re-read /state and check the end state against the rules (reuse E8 checks)."""
     snapshot = requests.get(f"{BACKEND}/state", timeout=10).json()
     paid = [p for p in snapshot["payouts"] if p["claim_id"] == state["claim_id"]]
+    # The end state must match the plan: exactly one payout if the plan paid, none if it did not.
     ok = (len(paid) == 1) == ("issue_payout" in state["plan"])
     return {"verdict": "ok" if ok else "mismatch"}
 

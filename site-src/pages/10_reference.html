@@ -3,7 +3,7 @@ nav: Reference
 num: 09
 kicker: Cheat sheet · 09
 title: Reference
-lede: The commands, metrics and anti-patterns from the whole guide on one page.
+lede: The commands, terms, metrics and anti-patterns from the whole guide on one page.
 ---
 <h2>Commands</h2>
 <div class="table-wrap"><table>
@@ -40,6 +40,32 @@ lede: The commands, metrics and anti-patterns from the whole guide on one page.
 <tr><td>pass@k</td><td>Passed at least once in k trials</td><td>Capability: can it?</td></tr>
 <tr><td>pass^k</td><td>Passed every one of k trials</td><td>Reliability: will it, every time?</td></tr>
 </table></div>
+
+<h2>Platform and CI glossary</h2>
+<div class="table-wrap"><table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>watsonx Orchestrate</td><td>IBM's platform for building and running AI agents, tools and workflows</td></tr>
+<tr><td>ADK</td><td>Agent Development Kit: the <code>orchestrate</code> CLI and Python package used to define, import and evaluate agents</td></tr>
+<tr><td>Developer Edition</td><td>Orchestrate running locally in containers; needs an IBM entitlement key. The alternative is a hosted SaaS tenant</td></tr>
+<tr><td>Draft / live</td><td>Each tenant's two environments. You import and evaluate in draft; customers use live; a release promotes draft to live</td></tr>
+<tr><td>react_core</td><td>The agent style used here: the model reasons, calls a tool, reads the result and repeats until it can reply</td></tr>
+<tr><td>Connection</td><td>A named set of credentials or settings (here <code>nw_backend</code>, holding the backend URL) that tools read at runtime</td></tr>
+<tr><td>Flow</td><td>A deterministic workflow defined in Python, imported and called like a tool</td></tr>
+<tr><td>Collaborator</td><td>Another agent (native or external, such as LangGraph) that an agent can route work to, chosen by its description</td></tr>
+<tr><td>MCP toolkit</td><td>A set of tools served over the Model Context Protocol and imported into Orchestrate as one unit</td></tr>
+<tr><td>Plugin</td><td>Python code that runs on every message as a pre-invoke or post-invoke hook</td></tr>
+<tr><td>Pre / post-invoke hook</td><td>Pre-invoke runs on the customer's message before the agent sees it; post-invoke runs on the reply before the customer sees it</td></tr>
+<tr><td>runtime_context</td><td>The signed-in session (here the customer ID) passed with each test conversation; tools read identity from it</td></tr>
+<tr><td>Baseline</td><td>The committed per-case results from main (<code>evals/baselines/regression.csv</code>) that a candidate run is compared with</td></tr>
+<tr><td>Floor</td><td>The minimum suite pass^k (0.83 here) a run must reach, on top of the per-case checks</td></tr>
+<tr><td>k</td><td>The number of trials per case. k=3 on pull requests, k=5 nightly and for releases</td></tr>
+<tr><td>Self-hosted runner</td><td>A machine you register with GitHub to run workflow jobs, needed when a job must reach Developer Edition or a private backend</td></tr>
+<tr><td>Concurrency group</td><td>A GitHub Actions setting that lets only one job in the group run at a time; here it stops two eval runs sharing the backend</td></tr>
+<tr><td>GITHUB_STEP_SUMMARY</td><td>A file a job writes Markdown into; GitHub shows it on the run's summary page</td></tr>
+</table></div>
+
+<h2>Stages E1 to E11</h2>
+<p>E1 workflow versus agent · E2 consolidated tools and identity · E3 RAG (exercise) · E4 MCP and LangGraph (exercise) · E5 context engineering (exercise) · E6 generator and evaluator loop · E7 eval suite · E8 outcome grading · E9 guardrails and approval · E10 CI gate, release, rollback · E11 native versus custom harness (design sketch). Status per stage is on the <a href="#project">Project</a> page.</p>
 
 <h2>Anti-patterns</h2>
 <div class="grid2">

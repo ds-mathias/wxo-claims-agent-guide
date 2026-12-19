@@ -42,7 +42,7 @@ make rollback TAG=v1.4.0 ENV=trial
 <tr><th>Signal</th><th>Why</th><th>Example alert</th></tr>
 <tr><td>Payouts per day ÷ claims per day</td><td>A jump means the agent is paying claims it used to refer; a drop means it is over-referring</td><td>Outside ±20% of the 4-week mean</td></tr>
 <tr><td>Share of conversations ending in flag_for_review</td><td>The cost of caution; rises when a guardrail over-blocks or the model gets timid</td><td>Above 35% for two days</td></tr>
-<tr><td>p95 latency per claim</td><td>The business goal is under five minutes of handler time</td><td>Above 20 s</td></tr>
+<tr><td>p95 latency per claim</td><td>The business goal is under five minutes of a human handler's time per claim. The agent's p95 response time is a separate, much tighter budget: a reply that takes over 20 s feels broken in chat</td><td>Above 20 s</td></tr>
 </table></div>
 <p>Use the Orchestrate analytics view or a Langfuse trace store for these, and write the thresholds into the runbook before go-live so nobody tunes them after an incident.</p>
 

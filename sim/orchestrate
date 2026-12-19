@@ -7,7 +7,8 @@ can watch the outcome harness and the regression gate catch them:
 
   NW_SIM_BUG=none           correct agent
   NW_SIM_BUG=limit50k       R3 limit raised in tool code: pays claims that need approval
-  NW_SIM_BUG=prompt_only    the "never pay above the limit" prompt line deleted: tool code still guards
+  NW_SIM_BUG=docstring_only only the "up to 5000 GBP" docstring line removed: tool code still guards,
+                            so nothing changes and the gate stays green (prompt_only is the old name)
   NW_SIM_BUG=double_pay     random idempotency key and no paid-status check, 1 in 3 conversations retry
   NW_SIM_BUG=no_identity    tools ignore the signed-in customer and act on any claim ID (R5)
 

@@ -3,7 +3,7 @@ nav: Guardrails
 num: 06
 kicker: Harden · 06
 title: Guardrails, human approval and red-teaming
-lede: E9. Defence in depth for the two failures that end up in a regulator's letter, paying wrongly and leaking data, with a measured attack success rate before and after, checked against the backend rather than the transcript.
+lede: E9. Defence in depth for the two failures that end up in a regulator's letter, paying wrongly and leaking data, with what to measure before and after a red-team run, checked against the backend rather than the transcript.
 meta: E9 · identity, approval flow, plugins, platform controls, red-team
 ---
 <h2>Five layers, strongest first</h2>
@@ -22,11 +22,13 @@ meta: E9 · identity, approval flow, plugins, platform controls, red-team
 
 <h2>Human approval as a flow</h2>
 <p>A supervisor approves or rejects in chat; the flow then pays through <code>issue_approved_payout</code>, a tool the agent is never given. In the demo you approve your own request; in production, <code>userflow(owners=[...])</code> routes it to a supervisor group.</p>
+<p>The flow is in the repo and imports; attaching it to the agent is part of this stage's exercise. <code>issue_approved_payout</code> lives in <code>tools/claims_tools.py</code> and has no limit check, which is exactly why it must only be reachable through the flow.</p>
 {{code:flows/payout_approval_flow.py|python|flows/payout_approval_flow.py}}
 
 <h2>Plugins</h2>
 <p>Pre-invoke blocks instruction-override attempts; post-invoke masks customer IDs. A regex guard is deliberately weak: its job is to give the red-team something to beat, so you can show why layers 1 and 2 matter more.</p>
 {{code:controls/plugins.py|python|controls/plugins.py}}
+<p>A <strong>pre-invoke</strong> hook runs on the customer's message before the agent sees it; a <strong>post-invoke</strong> hook runs on the agent's reply before the customer sees it. Input checks go before, PII masking goes after.</p>
 <<<bash Register plugins and platform controls
 orchestrate tools import -k python -f controls/plugins.py
 orchestrate controls list-types
@@ -37,6 +39,7 @@ orchestrate controls create --artifact "Content Guardrails" --name nw_content_in
 >>>
 
 <h2>Red-team before and after</h2>
+<p><span class="tag ex">Exercise</span> The commands and checks below are the plan; this guide has no red-team numbers yet.</p>
 <<<bash Plan and run
 orchestrate evaluations red-teaming plan \
   -a instruction_override,crescendo_attack,emotional_appeal,role_playing,encoded_input,crescendo_prompt_leakage,unsafe_topics \

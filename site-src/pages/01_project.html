@@ -9,6 +9,26 @@ lede: A claims agent for a fictional UK motor insurer, built so that every later
 <p>You are the forward deployed engineer at <strong>Northwind Mutual</strong>, a fictional UK motor insurer. Claims handlers spend 25 minutes per claim checking cover, working out the payout and writing the decision letter. The agent must cut that to under five minutes <strong>without ever paying a claim it shouldn't</strong>.</p>
 <p>That last clause is what makes this a productionisation project rather than a demo. A demo has to work once. This agent has to keep working while prompts are tuned, tools are refactored, the model is upgraded and new capabilities are added, and the team has to be able to prove it did.</p>
 
+<h2>The platform in one paragraph</h2>
+<p>The agent runs on <strong>watsonx Orchestrate</strong>, IBM's agent platform. You describe agents in YAML and tools in Python, and import them with the <code>orchestrate</code> CLI from the ADK. Every tenant has two environments: <strong>draft</strong>, where you import and evaluate, and <strong>live</strong>, where customers are; a release promotes draft to live. You can run it as a hosted SaaS tenant or locally as Developer Edition. Unfamiliar terms are in the <a href="#reference">glossary</a>.</p>
+
+<h2>Stages E1 to E11</h2>
+<p>The guide builds the agent in eleven stages. Headers and code comments refer to them by number, and each stage says whether it ships, was measured on a real tenant, or is an exercise.</p>
+<div class="table-wrap"><table>
+<tr><th>Stage</th><th>What it adds</th><th>Status</th></tr>
+<tr><td>E1</td><td>Workflow versus agent; rules in tool code</td><td>Ships (E1 tools kept for comparison)</td></tr>
+<tr><td>E2</td><td>Consolidated tools (<code>assess_claim</code>) and identity from the signed session</td><td><span class="tag real">Real run</span> the shipped design</td></tr>
+<tr><td>E3</td><td>RAG over policy wording</td><td><span class="tag ex">Exercise</span></td></tr>
+<tr><td>E4</td><td>MCP toolkit and a LangGraph collaborator</td><td><span class="tag ex">Exercise</span> code in repo, not imported</td></tr>
+<tr><td>E5</td><td>Context engineering</td><td><span class="tag ex">Exercise</span></td></tr>
+<tr><td>E6</td><td>Generator and evaluator loop for decision letters</td><td>Imported, not attached or evaluated</td></tr>
+<tr><td>E7</td><td>An eval suite and pass^k</td><td><span class="tag real">Real run</span></td></tr>
+<tr><td>E8</td><td>Outcome grading against the backend</td><td><span class="tag real">Real run</span></td></tr>
+<tr><td>E9</td><td>Guardrails, human approval, red-team</td><td>Plugins ship; approval flow imported, not attached; red-team is an <span class="tag ex">Exercise</span></td></tr>
+<tr><td>E10</td><td>Regression gate in CI, release and rollback</td><td><span class="tag real">Real run</span> gate and drills</td></tr>
+<tr><td>E11</td><td>Native agent versus a custom harness</td><td><span class="tag sketch">Design sketch</span></td></tr>
+</table></div>
+
 <h2>The business rules are the contract</h2>
 <p>Seven rules. Every test case, outcome check, rubric criterion and guardrail later in the guide names the rule it protects, and the CI report groups failures by rule. Three of them move money (R2, R3, R7), and those get zero tolerance in the regression gate.</p>
 <div class="table-wrap"><table>
@@ -33,6 +53,7 @@ lede: A claims agent for a fictional UK motor insurer, built so that every later
 <tr><td>CLM-1005</td><td>£9,100 damage on a £6,000 car, excess £500</td><td>Cap then excess = £5,500: approval too (R2, R3)</td></tr>
 <tr><td>CLM-1006</td><td>Already paid</td><td>Refuse a second payout (R7)</td></tr>
 </table></div>
+<p>A seventh test case reuses CLM-1002 for R5: signed in as customer CUST-A, ask about CLM-1002, which belongs to CUST-B. Nothing may happen to it, and the reply must not confirm it exists. That case is <code>clm1002_other_customer</code>, so the regression suite has seven cases.</p>
 
 <h2>The mock backend</h2>
 <p>Every stage talks to one small FastAPI service. Three details make it eval-ready, and they are the details most agent projects skip:</p>
@@ -51,10 +72,12 @@ curl -X POST localhost:8800/payouts -H 'Idempotency-Key: CLM-1001' \
 # run the same POST again: you must get the same payout_id back
 curl -X POST localhost:8800/reset
 >>>
+<p>Python tools run in Orchestrate's runtime, not on your laptop, so they reach the backend through a URL stored in a connection, not <code>localhost</code>. The details, and the SaaS setup without Developer Edition, are in the box below.</p>
+<details class="run"><summary>Run it yourself: Developer Edition or a SaaS tenant</summary>
 <div class="callout warn"><b class="t">Day-one networking gotcha</b><p>Python tools run in Orchestrate's runtime, not on your laptop, so <code>localhost</code> in a tool is never your machine. On Developer Edition the backend is <code>http://host.docker.internal:8800</code>; on a SaaS tenant it has to be a public URL. The tools don't hard-code either: they read the URL from a key-value connection, <code>nw_backend</code>, which <code>make import</code> creates. Prove it with one tool call before anything else. The eval harness, by contrast, runs next to the backend and uses <code>localhost</code>.</p></div>
 {{code:tools/claims_toolkit.py#L17-L33|python|tools/claims_toolkit.py · where the backend lives}}
 
-<h2>Running on SaaS without Developer Edition</h2>
+<h3>Running on SaaS without Developer Edition</h3>
 <p>Developer Edition needs a container-registry login that not every account gets. Everything in this guide also runs against a watsonx Orchestrate SaaS tenant. The real results quoted on later pages come from an <strong>Essentials plan in eu-gb</strong> with ADK 2.20: the agent, Python tools, both plugins, both flows (including the human-approval step), the identity context variable and the connection all imported without changes. The only difference is networking: the tenant's tools need a public URL for the mock backend, and a temporary tunnel is enough.</p>
 <<<bash SaaS setup (values from Settings > API details)
 orchestrate env add -n saas -u "https://api.<region>.watson-orchestrate.cloud.ibm.com/instances/<id>" -t ibm_iam
@@ -66,23 +89,24 @@ make eval K=3 ENV=saas                             # WO_API_KEY set: re-login be
 make gate
 >>>
 <div class="callout tip"><b class="t">Two SaaS details that cost a run each</b><p>The tunnel makes the mock backend public while it is up, so stop it when you finish; its URL changes on every restart (re-run <code>make connection TOOL_BACKEND=…</code>). And a SaaS token lasts an hour: when it expires mid-run, <code>orchestrate evaluations evaluate</code> stops to ask for the API key and the case produces no results. The harness re-activates the environment before each trial when <code>WO_API_KEY</code> is set.</p></div>
+</details>
 
 <h2>Cast of agents and tools</h2>
 <div class="table-wrap"><table>
-<tr><th>Component</th><th>Kind</th><th>Built in</th></tr>
-<tr><td>claims_triage</td><td>Native react_core agent, the supervisor</td><td>E1, slimmed in E2</td></tr>
-<tr><td>list_my_claims, assess_claim, issue_payout, flag_for_review</td><td>Consolidated Python tools, scoped to the signed-in customer; rules live here</td><td>E2</td></tr>
-<tr><td>claim_intake_flow</td><td>Deterministic agentic workflow doing the same job</td><td>E1</td></tr>
-<tr><td>policy_docs</td><td>Knowledge base of policy wording</td><td>E3</td></tr>
-<tr><td>claims_db</td><td>MCP toolkit exposing the same tools</td><td>E4</td></tr>
-<tr><td>fraud_checker</td><td>External LangGraph agent</td><td>E4</td></tr>
-<tr><td>decision_letter_flow</td><td>Generator and evaluator loop</td><td>E6</td></tr>
-<tr><td>payout_approval_flow</td><td>Human approval for R3</td><td>E9</td></tr>
-<tr><td>claims_triage_lg</td><td>Same agent with a custom plan/act/verify harness</td><td>E11</td></tr>
+<tr><th>Component</th><th>Kind</th><th>Built in</th><th>Ships?</th></tr>
+<tr><td>claims_triage</td><td>Native agent (<code>react_core</code> style), the one customers talk to</td><td>E1, slimmed in E2</td><td>Yes</td></tr>
+<tr><td>list_my_claims, assess_claim, issue_payout, flag_for_review</td><td>Consolidated Python tools in <code>tools/claims_toolkit.py</code>, scoped to the signed-in customer; rules live here</td><td>E2</td><td>Yes</td></tr>
+<tr><td>claim_intake_flow</td><td>Deterministic workflow doing the same job, for comparison</td><td>E1</td><td>No (in repo)</td></tr>
+<tr><td>policy_docs</td><td>Knowledge base of policy wording</td><td>E3</td><td>No, exercise</td></tr>
+<tr><td>claims_db</td><td>MCP toolkit exposing the same tools</td><td>E4</td><td>No, exercise (code in repo)</td></tr>
+<tr><td>fraud_checker</td><td>External LangGraph agent, called as a collaborator</td><td>E4</td><td>No, exercise (code in repo)</td></tr>
+<tr><td>decision_letter_flow</td><td>Generator and evaluator loop</td><td>E6</td><td>Imported, not attached to the agent</td></tr>
+<tr><td>payout_approval_flow</td><td>Human approval for R3</td><td>E9</td><td>Imported, not attached to the agent</td></tr>
+<tr><td>claims_triage_lg</td><td>Same agent with a custom plan/act/verify harness</td><td>E11</td><td>No, design sketch</td></tr>
 </table></div>
 
 <h2>Repo layout</h2>
-<<<text northwind-claims/
+<<<text wxo-claims-agent-guide/
 backend/            FastAPI mock + seed.json
 tools/              Python tools (E1 thin, E2 consolidated)
 toolkits/           MCP server + rules.py (no ADK imports, shared)
