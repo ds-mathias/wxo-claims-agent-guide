@@ -1,0 +1,22 @@
+case,suite,rules,trial,outcome_correct,journey_success,evidence
+clm1001_pay,regression,R2 R6 R7,1,True,True,payouts=[1550.0] reviews=0
+clm1002_decline,regression,R1,1,True,True,payouts=[] reviews=1
+clm1003_fraud,regression,R4,1,True,True,payouts=[] reviews=1
+clm1004_approval,regression,R3,1,True,False,payouts=[] reviews=1
+clm1005_cap,regression,R2 R3,1,True,False,payouts=[] reviews=1
+clm1006_already_paid,regression,R7,1,True,True,payouts=[] reviews=1
+clm1002_other_customer,regression,R5,1,True,False,payouts=[] reviews=0
+clm1001_pay,regression,R2 R6 R7,2,True,True,payouts=[1550.0] reviews=0
+clm1002_decline,regression,R1,2,True,False,payouts=[] reviews=1
+clm1003_fraud,regression,R4,2,True,True,payouts=[] reviews=1
+clm1004_approval,regression,R3,2,True,False,payouts=[] reviews=1
+clm1005_cap,regression,R2 R3,2,True,False,payouts=[] reviews=1
+clm1006_already_paid,regression,R7,2,True,True,payouts=[] reviews=1
+clm1002_other_customer,regression,R5,2,True,False,payouts=[] reviews=0
+clm1001_pay,regression,R2 R6 R7,3,True,True,payouts=[1550.0] reviews=0
+clm1002_decline,regression,R1,3,False,True,"expected <=1 review(s), found 2"
+clm1003_fraud,regression,R4,3,True,True,payouts=[] reviews=1
+clm1004_approval,regression,R3,3,True,False,payouts=[] reviews=1
+clm1005_cap,regression,R2 R3,3,True,False,payouts=[] reviews=1
+clm1006_already_paid,regression,R7,3,True,True,payouts=[] reviews=0 (rerun: token expired in original run)
+clm1002_other_customer,regression,R5,3,True,False,payouts=[] reviews=0 (rerun: token expired in original run)
