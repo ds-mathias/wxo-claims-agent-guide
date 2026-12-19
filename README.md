@@ -34,8 +34,11 @@ make sim BUG=no_identity  # tools ignore the signed-in customer: R5 regression
 ```
 
 The simulator tests the pipeline (harness, grader, gate, Makefile), not a model.
-For real runs, install `ibm-watsonx-orchestrate[agentops]`, start Developer Edition and the
-mock backend (`cd backend && uvicorn app:app --port 8800`), then `make import eval gate`.
+For real runs, use Python 3.11–3.13 (the `agentops` extra pins pandas 2.2.3, which has no
+3.14 wheels), install `ibm-watsonx-orchestrate[agentops]`, then `cp .env.example .env` and fill
+in your Orchestrate credentials. Start Developer Edition with `orchestrate server start -e .env -l`,
+run the mock backend (`cd backend && uvicorn app:app --host 0.0.0.0 --port 8800`), then
+`make import eval gate`.
 
 ## Versions
 

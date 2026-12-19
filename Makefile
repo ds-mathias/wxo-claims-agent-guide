@@ -72,8 +72,10 @@ rollback:                   # make rollback TAG=v1.4.0 ENV=trial : redeploy the 
 # make sim BUG=no_identity    tools ignore the signed-in customer: R5 regression
 BUG ?= none
 sim:
-	(cd backend && $(PY) -m uvicorn app:app --port 8800 > /dev/null 2>&1 & echo $$! > /tmp/nw_backend.pid); sleep 2
+	chmod +x sim/orchestrate
+	@rm -f /tmp/nw_backend.pid; if curl -s -o /dev/null localhost:8800/state; then echo "reusing the backend already on :8800"; \
+	else (cd backend && $(PY) -m uvicorn app:app --port 8800 > /dev/null 2>&1 & echo $$! > /tmp/nw_backend.pid); sleep 2; fi
 	-PATH="$(CURDIR)/sim:$$PATH" NW_SIM_BUG=$(BUG) $(MAKE) eval K=$(K) OUT=$(OUT)
-	@if [ "$(BUG)" = "none" ] && [ ! -f evals/baselines/sim.csv ]; then cp $(OUT)/outcomes.csv evals/baselines/sim.csv; echo "wrote simulated baseline evals/baselines/sim.csv"; fi
+	@if [ "$(BUG)" = "none" ] && [ ! -f evals/baselines/sim.csv ] && [ -f $(OUT)/outcomes.csv ]; then cp $(OUT)/outcomes.csv evals/baselines/sim.csv && echo "wrote simulated baseline evals/baselines/sim.csv"; fi
 	-$(MAKE) gate OUT=$(OUT) BASELINE=evals/baselines/sim.csv
-	kill `cat /tmp/nw_backend.pid`
+	@if [ -f /tmp/nw_backend.pid ]; then kill `cat /tmp/nw_backend.pid` 2>/dev/null || true; rm -f /tmp/nw_backend.pid; fi

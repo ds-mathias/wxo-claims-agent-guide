@@ -4,3 +4,7 @@ evals/results/
 evals/redteam/
 evals/baselines/sim.csv
 .rollback/
+.venv/
+.env
+.env.*
+!.env.example
