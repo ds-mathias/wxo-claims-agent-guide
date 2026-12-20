@@ -8,3 +8,8 @@ framework: langgraph
 deployment:
   code_bundle:
     entrypoint: main:create_graph
+# The nw_backend key-value connection (make connection) tells the code where the backend is.
+connections:
+  global_requirements:
+    required_app_ids:
+      - nw_backend

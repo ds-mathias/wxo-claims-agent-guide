@@ -5,7 +5,14 @@ import requests
 from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph, MessagesState, START, END
 
-BACKEND = "http://host.docker.internal:8800"
+LOCAL_BACKEND = "http://host.docker.internal:8800"   # Developer Edition fallback
+
+
+def backend(config) -> str:
+    """The nw_backend connection's url, which Orchestrate passes to the graph as
+    config["configurable"]["credentials"]["nw_backend_url"] (agent.yaml asks for it)."""
+    creds = ((config or {}).get("configurable") or {}).get("credentials") or {}
+    return creds.get("nw_backend_url", LOCAL_BACKEND).rstrip("/")
 
 
 def extract_claim(state: MessagesState) -> dict:
@@ -16,7 +23,8 @@ def extract_claim(state: MessagesState) -> dict:
     return {"messages": [AIMessage(f"Checking {m.group(0)}", name="trace")]}
 
 
-def score_risk(state: MessagesState) -> dict:
+def score_risk(state: MessagesState, config=None) -> dict:
+    BACKEND = backend(config)
     m = re.search(r"CLM-\d{4}", str(state["messages"][-1].content))
     if not m:
         return {}
