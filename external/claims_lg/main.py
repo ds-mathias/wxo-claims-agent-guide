@@ -16,6 +16,12 @@ import rules   # a copy of toolkits/claims_mcp/rules.py (E4): keep it in sync
 LOCAL_BACKEND = "http://host.docker.internal:8800"   # Developer Edition fallback
 MODEL_ID = "openai/gpt-oss-120b"   # the tenant's model proxy name for the native agent's model
 MAX_ATTEMPTS = 2
+# ADK 2.20 on SaaS does not pass context variables (customer_id) to a custom agent: config
+# carries only execution_context (platform user, token, proxy URL) and the connection's
+# credentials. With no verified customer the harness refuses to act, which is the safe
+# default. For a like-for-like eval only, setting this True trusts the claim's owner
+# instead, which removes R5 (clm1002_other_customer is then expected to fail).
+TRUST_CLAIM_OWNER_FOR_EVALS = False
 CLAIM_RE = re.compile(r"CLM-\d{4}")
 
 
@@ -52,7 +58,8 @@ def _find(obj, key, depth=0):
 
 
 def caller(config) -> str | None:
-    """The verified customer from the session context (never from the conversation)."""
+    """The verified customer from the session context (never from the conversation).
+    Looked for in execution_context and context; see TRUST_CLAIM_OWNER_FOR_EVALS."""
     c = _conf(config)
     return _find({"execution_context": c.get("execution_context"), "context": c.get("context")}, "customer_id")
 
@@ -60,8 +67,11 @@ def caller(config) -> str | None:
 def llm(prompt: str, config) -> str:
     """One call to the tenant's model proxy, with the run's own access token."""
     ex = _conf(config).get("execution_context") or {}
-    r = requests.post(f"{ex['api_proxy_url'].rstrip('/')}/ml/v1/text/chat?version=2024-10-08",
+    proxy = ex["api_proxy_url"].rstrip("/").removesuffix("/v1")   # .../instances/orchestrate
+    r = requests.post(f"{proxy}/ml/v1/text/chat?version=2024-10-08",
                       headers={"Authorization": f"Bearer {ex['access_token']}"}, timeout=60,
+                      # the in-cluster proxy (*.svc.cluster.local) presents a cluster-internal certificate
+                      verify=not proxy.split("/")[2].split(":")[0].endswith(".svc.cluster.local"),
                       json={"model_id": MODEL_ID, "space_id": "1", "max_tokens": 600,
                             "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}]})
     r.raise_for_status()
@@ -86,6 +96,12 @@ def plan(state: State, config=None) -> dict:
         except Exception:
             ids = []
     claim_id = ids[-1] if ids else ""
+    if not customer and claim_id and TRUST_CLAIM_OWNER_FOR_EVALS:
+        try:
+            rules.BACKEND = backend(config)
+            customer = rules._get(f"/claims/{claim_id}")["customer_id"]
+        except Exception:
+            customer = None
     if not customer or not claim_id:
         return {"claim_id": claim_id, "customer_id": customer or "", "assessment": {}, "plan": [],
                 "attempts": state.get("attempts", 0) + 1}

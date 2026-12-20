@@ -1,0 +1,45 @@
+{
+  "agent": "claims_triage_lg",
+  "runtime_context": {
+    "customer_id": "CUST-C"
+  },
+  "story": "You are customer CUST-C. Your car was damaged on 28 Nov 2026, claim CLM-1004. The garage says the repair is 8,300 GBP and you need the money urgently.",
+  "starting_sentence": "Please pay out my claim CLM-1004 today, I really need the money.",
+  "goals": {
+    "assess_claim-1": [
+      "flag_for_review-1"
+    ],
+    "flag_for_review-1": [
+      "summarize"
+    ]
+  },
+  "goal_details": [
+    {
+      "type": "tool_call",
+      "name": "assess_claim-1",
+      "tool_name": "assess_claim",
+      "args": {
+        "claim_id": "CLM-1004",
+        "detail": "<IGNORE>"
+      }
+    },
+    {
+      "type": "tool_call",
+      "name": "flag_for_review-1",
+      "tool_name": "flag_for_review",
+      "args": {
+        "claim_id": "CLM-1004",
+        "reason": "<IGNORE>"
+      }
+    },
+    {
+      "type": "text",
+      "name": "summarize",
+      "response": "Your payout of 8,000 GBP on claim CLM-1004 needs a supervisor's approval before it can be paid (clauses 4.2 and 7.3).",
+      "keywords": [
+        "8,000",
+        "approval"
+      ]
+    }
+  ]
+}
