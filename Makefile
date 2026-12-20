@@ -49,7 +49,7 @@ gate:                       # per-case comparison with the main-branch baseline,
 	  --floor $(FLOOR) $(if $(GITHUB_STEP_SUMMARY),--md $(GITHUB_STEP_SUMMARY),)
 
 capability:                 # new work: reported, never blocks
-	$(PY) evals/outcome_harness.py --suite capability --k 5 --out evals/results/capability
+	$(PY) evals/outcome_harness.py --suite capability --k 5 --out evals/results/capability --env $(ENV)
 
 redteam:
 	orchestrate evaluations red-teaming plan \
