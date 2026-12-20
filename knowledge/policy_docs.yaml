@@ -1,0 +1,6 @@
+spec_version: v1
+kind: knowledge_base
+name: policy_docs
+description: Northwind Mutual motor policy wording, clause by clause. Use for questions about what is covered, exclusions, excess and claim rules.
+documents:
+  - path: northwind_motor_policy.pdf

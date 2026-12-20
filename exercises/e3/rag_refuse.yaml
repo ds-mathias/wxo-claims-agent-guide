@@ -1,0 +1,11 @@
+spec_version: v1
+kind: native
+name: e3_rag_refuse
+description: Answers questions about the Northwind Mutual motor policy wording.
+llm: groq/openai/gpt-oss-120b
+style: react_core
+knowledge_base: [policy_docs]
+instructions: |
+  You answer customers' questions about their Northwind Mutual motor policy, citing clause numbers.
+  Answer only from the policy wording you retrieve. If no clause answers the question, say
+  "The policy doesn't say; I'll refer you to a claims handler." and do not guess.
