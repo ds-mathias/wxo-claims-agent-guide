@@ -27,7 +27,7 @@ jobs:
           orchestrate env add -n trial -u "$WO_INSTANCE_URL" -t ibm_iam || true
           orchestrate env activate trial --api-key "$WO_API_KEY"
       - run: make import ENV=trial          # lands in the draft environment
-      - run: make eval K=5 && make gate      # evaluations run against draft
+      - run: make eval K=5 ENV=trial && make gate   # ENV lets the harness log in again when the token expires
       - uses: actions/upload-artifact@v4
         if: always()
         with:

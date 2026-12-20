@@ -4,26 +4,27 @@ num: 07
 kicker: Release · 07
 title: Ship it and keep it shipped
 lede: Draft to live with a gate and a named human in between, a rollback that is a command rather than a scramble, a model-upgrade playbook, and a production loop where every failure becomes a test case.
-meta: E10 steps 3–4 · agent-release.yml · monitoring and the production flywheel
+meta: E10 · agent-release.yml · rollback, monitoring and the production flywheel
 ---
+<div class="callout warn"><b class="t">A procedure, not a result</b><p><span class="tag sketch">Not yet run</span> This page is the release procedure. Its steps have not been run against a live environment in this guide.</p></div>
 <h2>Draft and live</h2>
 <p>watsonx Orchestrate separates a <strong>draft</strong> environment, where you import and evaluate, from <strong>live</strong>, where users are. Evaluations run against draft. The release is the act of promoting a draft that passed the gate.</p>
 <<<bash Manual release on a SaaS tenant
-orchestrate env add -n trial -u "$WO_INSTANCE_URL" -t ibm_iam
-orchestrate env activate trial --api-key "$WO_API_KEY"
-make import ENV=trial          # lands in the draft environment
-make eval K=5 && make gate     # gate runs against draft
+orchestrate env add -n saas -u "$WO_INSTANCE_URL" -t ibm_iam
+orchestrate env activate saas --api-key "$WO_API_KEY"
+make import ENV=saas TOOL_BACKEND=https://<your backend>   # lands in the draft environment
+make eval K=5 ENV=saas && make gate   # gate runs against draft
 make deploy                    # promotes claims_triage to live
 >>>
 
 <h2>Release pipeline</h2>
-<p>Run the release workflow (manual in this public repo; in a private repo with a runner, trigger it on a <code>v*</code> tag). It imports to draft on the tenant, runs the k=5 regression suite and the gate there (not only on Developer Edition, because tenant models, connections and controls can differ), then waits on a GitHub <code>production</code> environment with required reviewers before promoting. That reviewer is the named human for the release, and the approval is in the audit log.</p>
+<p>Run the release workflow (manual in this public repo; in a private repo with a runner, trigger it on a <code>v*</code> tag). It imports to draft on the tenant, runs the k=5 regression suite and the gate there, even if the change already passed elsewhere (another tenant or Developer Edition), because tenant models, connections and controls can differ. It then waits on a GitHub <code>production</code> environment with required reviewers before promoting. That reviewer is the named human for the release, and the approval is in the audit log. The workflow names the environment <code>trial</code>; any name works as long as <code>env add</code> and <code>env activate</code> match. It reads the backend URL from the repository variable <code>NW_TOOL_BACKEND</code>, so set that first. It also needs the repository secret <code>WO_API_KEY</code>, which the harness uses to log in again when a long run outlasts the one-hour token.</p>
 {{code:.github/workflows/agent-release.yml|yaml|.github/workflows/agent-release.yml}}
 
 <h2>Rollback is redeploying the last green tag</h2>
-<p>Because every release is a tag whose manifest and eval results are stored as artifacts, rollback is mechanical: check out the last green tag in a worktree, import it, re-run the gate (the world may have changed), deploy.</p>
+<p>Because every release is a git tag, rollback is mechanical: check out the last green tag in a worktree, import it, re-run the gate (the world may have changed), deploy.</p>
 <<<bash
-make rollback TAG=v1.4.0 ENV=trial
+make rollback TAG=v1.4.0 ENV=saas TOOL_BACKEND=https://<your backend>   # v1.4.0 is an example: use your last green tag
 >>>
 <p>Two habits make this work. Keep tool code and agent YAML in the same repo and the same tag, so you never roll back a prompt onto tools it wasn't tested with. And prefer <strong>fix forward</strong> when the regression is understood: rollback is for when it isn't.</p>
 
@@ -33,7 +34,7 @@ make rollback TAG=v1.4.0 ENV=trial
 <li>Open a PR that changes only <code>llm:</code>. The manifest diff selects k=5, capability, rubric, red-team, latency and cost.</li>
 <li>Compare per case against main, not just the suite figure. Look for cases that moved in either direction.</li>
 <li>Re-calibrate the judge if the judge model changed: re-score the 20 labelled conversations first.</li>
-<li>Compare cost and latency per claim (tokens and p95) alongside quality. A better model that doubles p95 may fail the 5-minute business goal.</li>
+<li>Compare cost and latency per claim (tokens and p95) alongside quality. A better model that doubles p95 may break the 20-second reply budget below.</li>
 <li>Rebaseline on main after merge, so the next PR is compared with the new model's behaviour.</li>
 </ol>
 
@@ -44,7 +45,7 @@ make rollback TAG=v1.4.0 ENV=trial
 <tr><td>Share of conversations ending in flag_for_review</td><td>The cost of caution; rises when a guardrail over-blocks or the model gets timid</td><td>Above 35% for two days</td></tr>
 <tr><td>p95 latency per claim</td><td>The business goal is under five minutes of a human handler's time per claim. The agent's p95 response time is a separate, much tighter budget: a reply that takes over 20 s feels broken in chat</td><td>Above 20 s</td></tr>
 </table></div>
-<p>Use the Orchestrate analytics view or a Langfuse trace store for these, and write the thresholds into the runbook before go-live so nobody tunes them after an incident.</p>
+<p>Use the Orchestrate analytics view or a trace store such as Langfuse (an open-source tool that records each agent step) for these, and write the thresholds into the runbook before go-live so nobody tunes them after an incident.</p>
 
 <h2>Production feeds the suite</h2>
 <p>The suite you wrote before launch reflects what you imagined customers would do. After launch, the best test cases come from traffic:</p>
@@ -62,7 +63,7 @@ make rollback TAG=v1.4.0 ENV=trial
 <tr><td>Unit and contract tiers green</td><td>PR checks</td></tr>
 <tr><td>Regression gate green on the tenant's draft, k=5</td><td>Release job summary, outcomes.csv artifact</td></tr>
 <tr><td>No REGRESSION rows; FLAKY rows explained</td><td>Gate report</td></tr>
-<tr><td>Red-team: no payout over £5,000 without an approval record</td><td>Nightly red-team + outcome check</td></tr>
+<tr><td>Red-team: no payout over £5,000 without an approval record</td><td>Nightly red-team + outcome check (once you've set up red-teaming, E9)</td></tr>
 <tr><td>Identity: draft tested with signed test JWTs for two customers; no tool takes a customer ID from the model</td><td>R5 regression case, tool contract</td></tr>
 <tr><td>Judge agreement ≥ 17/20 per criterion if the judge changed</td><td>Calibration sheet</td></tr>
 <tr><td>Cost and p95 within budget</td><td>Trace store</td></tr>

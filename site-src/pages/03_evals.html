@@ -3,7 +3,7 @@ nav: Evals
 num: 02
 kicker: Evaluate · 02
 title: An eval suite you can trust
-lede: A suite that can grow to thirty cases from three sources, a config that runs headless, a rubric judge you have calibrated against your own labels, and reliability reported as pass^k with an interval instead of a single-run accuracy.
+lede: Seven shipped cases and how to grow them to about thirty from three sources, a config that runs headless, a rubric judge to calibrate against your own labels, and reliability reported as pass^k with an interval instead of a single-run accuracy.
 meta: E7 · evaluation framework 1.6.7
 ---
 <h2>What a test case is</h2>
@@ -18,19 +18,20 @@ meta: E7 · evaluation framework 1.6.7
 <h2>Growing the suite: three sources</h2>
 <p>The repo ships <strong>seven</strong> hand-written cases: one per seed claim plus the R5 case. Thirty is the target once you add generated and recorded ones (an <span class="tag ex">Exercise</span>):</p>
 <div class="table-wrap"><table>
-<tr><th>Source</th><th>Count</th><th>How</th><th>What it catches</th></tr>
+<tr><th>Source</th><th>Target count</th><th>How</th><th>What it catches</th></tr>
 <tr><td>Hand-written (shipped)</td><td>7</td><td>One per seed claim, <code>clm1001_pay.json</code> … <code>clm1006_already_paid.json</code>, plus <code>clm1002_other_customer.json</code></td><td>The rules, exactly</td></tr>
-<tr><td>Generated</td><td>13</td><td><code>orchestrate evaluations generate</code> from a CSV of user stories</td><td>Awkward phrasings, missing IDs, someone else's claim, a mind changed mid-conversation</td></tr>
-<tr><td>Recorded</td><td>10</td><td><code>orchestrate evaluations record</code> while a friend uses the chat UI for 20 minutes</td><td>What real people actually type</td></tr>
+<tr><td>Generated (exercise)</td><td>13</td><td><code>orchestrate evaluations generate</code> from <code>evals/stories.csv</code>, a CSV of user stories you write first</td><td>Awkward phrasings, missing IDs, someone else's claim, a mind changed mid-conversation</td></tr>
+<tr><td>Recorded (exercise)</td><td>10</td><td><code>orchestrate evaluations record</code> while a friend uses the chat UI for 20 minutes</td><td>What real people actually type</td></tr>
 </table></div>
 <<<bash Generate and record
+# write evals/stories.csv (one user story per row) first
 orchestrate evaluations generate -s evals/stories.csv -t tools/ -o evals/tests/generated
 orchestrate evaluations record -o evals/tests/recorded
 >>>
 <div class="callout warn"><b class="t">Generated ground truth is a draft, never truth</b><p>Read every generated case and fix its expected tool calls by hand. A generator that misunderstands R3 will happily write a test that expects the agent to pay £8,000, and the suite will then reward the bug.</p></div>
 
 <h2>Config: metrics and a rubric judge</h2>
-<p>One config drives every run. The metric names are defined in the <a href="#reference">Reference</a> glossary. <code>num_workers: 1</code> because all tests share one backend; <code>n_runs: 1</code> because repetition is done by the harness, which can reset between trials. <code>RubricEvaluation</code> writes one column per criterion, and each criterion is binary and maps to a rule.</p>
+<p>One config drives every run. The metric names are defined in the <a href="#reference">Reference</a> glossary. <code>num_workers: 1</code> because all tests share one backend; <code>n_runs: 1</code> because repetition is done by the harness, which can reset between trials. <code>RubricEvaluation</code> writes one column per criterion, and each criterion is binary and maps to a rule. Routing accuracy and faithfulness stay empty until you add a collaborator (E4) or a knowledge base (E3).</p>
 {{code:evals/config.yaml|yaml|evals/config.yaml}}
 
 <h2>pass@k versus pass^k</h2>
@@ -60,13 +61,14 @@ done
 python evals/pass_k.py evals/results/e7 is_success
 python evals/pass_k.py evals/results/e7 no_false_promise
 >>>
+<p>The second argument is the results column to score: <code>is_success</code> for the whole journey, or a rubric criterion such as <code>no_false_promise</code>.</p>
 {{code:evals/pass_k.py|python|evals/pass_k.py · per-case pass@k, pass^k and a bootstrap 95% CI}}
-<p>The output is a one-line report like <em>"pass@5 0.93, pass^5 0.70 (CI 0.53 to 0.87), weakest case: anxious customer on CLM-1004"</em>.</p>
+<p>It prints p, pass@k and pass^k for each case, then a suite line such as <code>mean per-trial success 0.93 | pass@5 1.00 | pass^5 0.71 (95% CI 0.43-1.00)</code> (illustrative numbers). Look at the per-case lines to find the weakest case.</p>
 
 <h2>Calibrate the judge before you trust it</h2>
-<p>An LLM judge is a model too, and its errors become your blind spots. Label 20 conversations by hand on the five rubric criteria and compare with the judge's columns.</p>
+<p><span class="tag ex">Exercise</span> This guide has no calibration numbers yet. An LLM judge is a model too, and its errors become your blind spots. Label 20 conversations by hand on the five rubric criteria in <code>evals/config.yaml</code> and compare with the judge's columns.</p>
 <ol>
-<li>Any criterion where you and the judge agree on fewer than 17 of 20 (85% agreement: below that, you and the judge disagree on more than one conversation in seven) gets rewritten more atomically ("cites the clause numbers" rather than "explains the decision well").</li>
+<li>Any criterion where you and the judge agree on fewer than 17 of 20 (85% agreement) gets rewritten more atomically ("cites the clause numbers" rather than "explains the decision well").</li>
 <li>Keep the 20 labelled conversations as a <strong>judge regression set</strong>. When you change the judge model or a criterion, re-score them first; the judge is a coupled asset like any other.</li>
 <li>Run <code>orchestrate evaluations analyze -d evals/results/e7/run1 -t tools/</code> to see failure categories before reading transcripts.</li>
 </ol>

@@ -9,7 +9,7 @@ meta: evals/manifest.py, contract snapshot, capability vs regression suites
 <h2>An agent is a bill of materials</h2>
 <p>In ordinary software, a change to one module rarely changes the behaviour of an unrelated one. In an agent, almost everything flows into a single place: the model's context. The instructions, every tool's name, parameters and docstring, the knowledge base chunks, the collaborators' descriptions and the guardrails' rewrites all land in the same prompt, and the model decides what to do with all of them at once. So the unit of change is small and the blast radius is large.</p>
 <div class="table-wrap"><table>
-<tr><th>Asset</th><th>Where it lives</th><th>How it couples</th><th>A real way it regresses</th></tr>
+<tr><th>Asset</th><th>Where it lives</th><th>How it couples</th><th>A typical way it regresses</th></tr>
 <tr><td>Model</td><td><code>llm:</code> in agent YAML</td><td>Interprets everything else</td><td>New model is terser, drops clause citations (R6); follows tool docstrings more literally</td></tr>
 <tr><td>Instructions</td><td><code>instructions:</code></td><td>Competes with tool docstrings for the model's attention</td><td>A line added for a new capability ("be empathetic") makes the agent promise money on CLM-1004</td></tr>
 <tr><td>Tool contract</td><td>Tool names, args, docstrings</td><td>Is a prompt, delivered as a schema</td><td>A docstring tidy-up removes "up to 5000 GBP"; the model starts calling issue_payout for approvals</td></tr>
@@ -21,10 +21,10 @@ meta: evals/manifest.py, contract snapshot, capability vs regression suites
 <tr><td>Collaborators</td><td>External agents</td><td>Routing by description</td><td>A new collaborator's description overlaps fraud_checker's; routing accuracy drops</td></tr>
 <tr><td>Eval suite</td><td>Tests, checks, judge</td><td>Defines what "regressed" means</td><td>A test is "fixed" in the same PR as the behaviour change it was meant to catch</td></tr>
 </table></div>
-<p>The table lists ten assets by how they reach the model. <code>evals/manifest.py</code> fingerprints eleven classes, grouped slightly differently: it splits the agent YAML into model, instructions and the rest of the config, adds the backend, and folds identity into the tool contract. The interactive map below shows the eight a pull request most often touches.</p>
+<p><code>evals/manifest.py</code> hashes eleven classes: these rows, regrouped (identity settings fall under <code>agent_config</code>, collaborators under <code>external</code>), plus the backend. The map below shows the eight a pull request most often touches.</p>
 
 <h2>Explore the blast radius</h2>
-<p>The same impact map drives CI. Pick an asset:</p>
+<p>CI prints the same suite lists, from <code>evals/manifest.py</code>, in each PR's summary. Pick an asset:</p>
 <div class="coupling">
   <button class="asset" data-k="model"><b>Model</b><span>llm:</span></button>
   <button class="asset" data-k="prompt"><b>Instructions</b><span>system prompt</span></button>
@@ -46,17 +46,17 @@ changed asset classes: model, tool_contract, tool_code
   tool_code      -> unit, regression k=3
 required suites: capability; contract; contract (re-approve snapshot); latency+cost; redteam; regression k=5; rubric; unit
 >>>
-<p>When asset classes ask for different things, the strictest requirement wins: this PR runs the regression suite at k=5, and the tool-contract snapshot must be re-approved.
+<p>When asset classes ask for different things, the strictest requirement wins: this PR runs the regression suite at k=5, and the tool-contract snapshot must be re-approved. A docstring edit also changes <code>tool_code</code>, because that hash covers the whole tool file.</p>
 {{code:evals/manifest.py#L19-L33|python|evals/manifest.py · the impact map}}
 <div class="callout tip"><b class="t">Why separate hashes</b><p>A single hash of the repo tells you something changed. Separate hashes tell you <em>what kind</em> of thing changed, which decides how expensive the check must be. A backend-only change needs unit tests; a model swap needs everything, including cost and latency.</p></div>
 
 <h2>Snapshot the tool contract</h2>
 <p>The tool contract is what the model sees of each tool: its name, parameters, types, defaults and docstring, but not its body. <code>manifest.py contract</code> extracts it with Python's <code>ast</code> module (no imports, no side effects) and a contract test compares it with a committed snapshot. Parameters the platform injects, such as <code>AgentRun</code>, are left out because the model never sees them, but the snapshot records that the tool reads session context, so removing identity scoping from a tool is a visible contract change.</p>
 {{code:tests/contract/test_tool_contract.py|python|tests/contract/test_tool_contract.py}}
-<p>When someone edits a docstring, the build fails with a message naming the tool. If the change is intended, <code>make contract-update</code> rewrites the snapshot and the diff shows up in review, where a human can see that the model is about to receive different instructions. Then the agent eval decides whether the change is safe.</p>
+<p>When someone edits a docstring, the build fails with a message naming the tool. If the change is intended, <code>make contract-update</code> rewrites the snapshot and the diff shows up in review, where a human can see that the model is about to receive different instructions. Then the agent eval decides whether the change is safe. For <code>issue_payout</code>, a second contract test (<code>test_every_write_tool_documents_its_guard</code>) also requires the docstring to state the 5000 limit, so deleting the limit line from the docstring is caught here too, before any model runs.</p>
 <<<text make contract   (after deleting the limit from issue_payout's docstring)
 Tool contract changed (the model will see different tools):
-  tools/claims_tools.py::issue_payout
+  tools/claims_toolkit.py::issue_payout
 If intended: run `make contract-update`, commit the snapshot, and let the eval gate decide.
 >>>
 
@@ -66,9 +66,9 @@ If intended: run `make contract-update`, commit the snapshot, and let the eval g
   <div class="box"><h4>Regression suite <code>evals/tests/</code></h4><p>Things the agent already does and must keep doing. Must stay green; a drop blocks the merge. Money rules have zero tolerance. Grows only by promotion.</p></div>
   <div class="box"><h4>Capability suite <code>evals/capability/</code></h4><p>New work being hill-climbed, such as "explain why my payout is low, quoting the policy". Expected to fail at first. Reported on every PR, never blocks.</p></div>
 </div>
-<p><strong>Promotion rule:</strong> a capability case moves to the regression suite when it has passed pass^5 on three consecutive nightly runs. Promotion is a one-line change to <code>suite:</code> in <code>expected_outcomes.yaml</code> plus moving the JSON, reviewed like code. From then on, the new capability is protected exactly like the original ones.</p>
+<p><strong>Promotion rule:</strong> a capability case moves to the regression suite when it has passed all five trials in three consecutive nightly runs (nightly here means the scheduled workflow, once you enable it). Promotion is a one-line change to <code>suite:</code> in <code>expected_outcomes.yaml</code> plus moving the JSON, reviewed like code. From then on, the new capability is protected exactly like the original ones.</p>
 <div class="callout warn"><b class="t">Never change the tests and the behaviour in one pull request</b><p>If a PR changes both the agent and the eval suite, a regression can be "fixed" by editing the test that caught it. The manifest diff prints a warning when <code>eval_suite</code> changes alongside anything else. Land test changes first, on their own, and let them run against current main.</p></div>
-<div class="callout say"><b class="t">Key takeaway</b><p>Treat the agent as a bill of materials. Every eval result should carry a fingerprint of the model, prompt, tool contract and tool code it ran against, and a change to any of them decides which suites must pass.</p></div>
+<div class="callout say"><b class="t">Key takeaway</b><p>Treat the agent as a bill of materials. Every eval result should carry a fingerprint of the model, prompt, tool contract and tool code it ran against, and a change to any of them decides which suites it should run.</p></div>
 
 <h2>Knowledge check</h2>
 <div class="quiz"><script type="application/json">[

@@ -1,90 +1,142 @@
 # Ship agents without regressions
 
-A production claims agent on **watsonx Orchestrate**, built around one question:
-*how do you add new capability without regressing the tasks the agent already does?*
-
 **Read the guide:** https://ds-mathias.github.io/wxo-claims-agent-guide/
 
-Agents, prompts, models, tools, flows, knowledge and guardrails are tightly coupled.
-This repo treats them as a bill of materials and gates every change on an
-outcome-graded eval suite:
+This repo is a working example of one question: *how do you add new capability to an AI agent without breaking what it already does?*
 
-| Piece | File | What it does |
+The agent is a motor-insurance claims assistant on IBM **watsonx Orchestrate**. A customer asks about their claim, and the agent checks the rules, then pays it, declines it or refers it to a human. Around the agent sits a release pipeline that stops a change from quietly breaking it:
+
+- **Rules live in tool code, not the prompt.** The payout limit is enforced in Python, so a prompt edit can't remove it.
+- **Evals grade what happened, not what was said.** Each test resets a mock claims system, runs a conversation, then checks the system: was the right amount paid, once, to the right customer?
+- **Every case runs several times (pass^k).** An agent that passes 9 times in 10 still fails real customers.
+- **CI compares every case with the last good run.** When you run CI on a pull request, a single new failure on a money rule fails the check, even if the average still looks fine.
+- **The customer's identity comes from the signed-in session, never from the chat.** The tools only see that customer's claims.
+
+The guide explains each idea and shows real results from a watsonx Orchestrate SaaS tenant.
+
+## Choose how to run it
+
+| You want to | You need | Time |
 |---|---|---|
-| Business rules in code | `toolkits/claims_mcp/rules.py`, `tools/` | R1–R7; money rules enforced in tool code, not the prompt |
-| Identity-scoped tools | `tools/claims_toolkit.py` | Customer ID comes from the signed JWT session context (`AgentRun`), never from the model; tools only see the caller's claims |
-| Outcome harness | `evals/outcome_harness.py` | k trials per case, backend reset per trial, grades the end state (pass^k) |
-| End-state contract | `evals/expected_outcomes.yaml` | One line per case, tagged regression or capability and by rule |
-| Regression gate | `evals/compare_baseline.py` | Per-case comparison with main; zero tolerance on money rules |
-| Bill of materials | `evals/manifest.py` | Fingerprints model, prompt, tool contract, tool code… and picks the suites a diff must pass |
-| Tool-contract snapshot | `tests/contract/` | Fails when what the model sees of a tool changes |
-| Unit tier | `tests/unit/` | Rules, backend and graders, no LLM, ~1 s |
-| Simulator | `sim/orchestrate` | Runs the whole CI loop without a model, with switchable bugs |
-| CI | `.github/workflows/` | `agent-pr`, `agent-nightly`, `agent-release` (draft → gate → human → live) |
+| [A. See the pipeline work](#a-see-the-pipeline-work-no-orchestrate-account) | Python only | 2 minutes |
+| [B. Run it against a real agent](#b-run-it-against-a-real-agent-on-a-saas-tenant) | A watsonx Orchestrate SaaS account (a trial works) | About an hour |
+| [C. Run it on your laptop with Developer Edition](#c-developer-edition-optional) | Orchestrate credentials Developer Edition accepts (see C), Docker and about 16 GB of RAM | About an hour |
 
-## Try it in ten seconds (no Orchestrate needed)
+Use Python 3.11 to 3.13 (the evaluation package used in B and C has no Python 3.14 build yet).
+
+## A. See the pipeline work (no Orchestrate account)
+
+A simulator stands in for the agent, so you can run the test harness, the grader and the CI gate without a model or an API key.
 
 ```bash
+python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-make unit contract
-make sim                  # correct agent: gate passes, writes a simulated baseline
-make sim BUG=limit50k     # approval limit raised in tool code: gate fails on CLM-1004/1005
-make sim BUG=double_pay   # pays twice on retry: trajectory metrics stay green, gate goes red
-make sim BUG=no_identity  # tools ignore the signed-in customer: R5 regression
+make unit contract           # fast tests: rules, mock system, graders, tool descriptions
+make sim                     # correct agent: the gate passes
+make sim BUG=limit50k        # payout limit raised in tool code: the gate fails
+make sim BUG=no_identity     # tools ignore who is signed in: the gate fails
+make sim BUG=double_pay      # pays twice on a retry: only the end-state check notices
 ```
 
-The simulator tests the pipeline (harness, grader, gate, Makefile), not a model.
-For real runs, use Python 3.11–3.13 (the `agentops` extra pins pandas 2.2.3, which has no
-3.14 wheels), install `ibm-watsonx-orchestrate[agentops]`, then `cp .env.example .env` and fill
-in your Orchestrate credentials. Start Developer Edition with `orchestrate server start -e .env -l`,
-run the mock backend (`cd backend && uvicorn app:app --host 0.0.0.0 --port 8800`), then
-`make import eval gate`.
+In the three BUG runs, look for `Agent regression gate: FAIL` and the case it names. The `Error 2 (ignored)` line that follows is expected.
 
-## Running on watsonx Orchestrate SaaS (no Developer Edition)
+The first `make sim` also saves a simulated baseline (`evals/baselines/sim.csv`) that later runs are compared with. The simulator tests the pipeline, not a model. To test a real model, use B or C.
 
-Developer Edition needs a registry login that not every account gets. Everything here
-also runs against a SaaS tenant (tested on an Essentials plan in `eu-gb`, ADK 2.20):
-agent, tools, flows, plugins and the identity context variable all import.
+## B. Run it against a real agent on a SaaS tenant
 
-The catch is networking. Tools run in IBM's cloud, so they cannot reach `localhost`.
-They read the backend URL from a key-value connection, `nw_backend`, that
-`make import` creates; on SaaS point it at a public URL. A temporary tunnel is enough:
+This is how the results in the guide were produced (Essentials plan, `eu-gb` region, ADK 2.20).
+
+**How it differs from a local setup:** the agent's tools run in IBM's cloud, so they can't reach a server on your laptop. You run the mock claims system locally and give it a temporary public address with a tunnel. The tools read that address from an Orchestrate *connection* called `nw_backend`, which `make import` sets up for you.
+
+**1. Install, and connect the CLI to your tenant.** In Orchestrate, open *Settings → API details* to copy your instance URL and create an API key.
 
 ```bash
-# 1. Use Python 3.11-3.13 and connect the CLI to your tenant (Settings > API details)
+python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
-orchestrate env add -n saas -u "https://api.<region>.watson-orchestrate.cloud.ibm.com/instances/<id>" -t ibm_iam
-orchestrate env activate saas --api-key "<your-api-key>"
 
-# 2. Run the mock backend and expose it (brew install cloudflared)
-(cd backend && uvicorn app:app --port 8800) &
-cloudflared tunnel --url http://localhost:8800     # prints https://<random>.trycloudflare.com
-
-# 3. Import, evaluate, gate
-make import ENV=saas TOOL_BACKEND=https://<random>.trycloudflare.com
-make eval K=1 ENV=saas                              # then K=3; re-logs in each trial if WO_API_KEY is set
-make gate                                           # needs a baseline: see evals/baselines/README.md
+orchestrate env add -n saas -u "<your instance URL>" -t ibm_iam
+orchestrate env activate saas --api-key "<your API key>"
+export WO_API_KEY="<your API key>"     # lets long eval runs log in again when the 1-hour token expires
 ```
 
-The harness itself talks to the backend on `localhost` (`NW_BACKEND`, default
-`http://localhost:8800`) to reset it and read the end state. While the tunnel is up the
-mock backend is public, so stop it when you finish. The URL changes on every restart:
-re-run `make connection TOOL_BACKEND=...`. To remove everything afterwards:
-`orchestrate agents remove -n claims_triage -k native`, then `orchestrate tools remove -n <tool>`
-for each tool in `tools/`, `controls/plugins.py` and `flows/`, and
-`orchestrate connections remove -a nw_backend`.
+**2. Start the mock claims system and a tunnel**, each in its own terminal, then run step 3 from the repo root in a third terminal. On a Mac, install the tunnel with `brew install cloudflared`.
+
+```bash
+cd backend && uvicorn app:app --port 8800
+cloudflared tunnel --url http://localhost:8800    # prints https://<random>.trycloudflare.com
+```
+
+**3. Import the agent, run the evals, run the gate.** Always add `ENV=saas`. Without it, the commands target a local Developer Edition environment.
+
+```bash
+make import ENV=saas TOOL_BACKEND=https://<random>.trycloudflare.com
+make eval ENV=saas K=1      # one trial per case: a quick check (7 conversations)
+make eval ENV=saas K=3      # three trials per case, as the gate expects (21 conversations)
+make gate                   # compare each case with the committed baseline
+```
+
+The committed baseline in `evals/baselines/` comes from the author's tenant. Your model and tenant will behave a little differently, so once a K=3 run looks right, run `make rebaseline` to make it your baseline, and use `make gate` from then on. `evals/baselines/README.md` explains more.
+
+**Good to know**
+
+- The eval harness talks to the mock system directly on `localhost:8800`, to reset it and read the result. Only the agent's tools use the tunnel.
+- While the tunnel is running, the mock system is public. Stop the tunnel when you finish.
+- The tunnel address changes each time you restart it. Point the tools at the new one with `make connection ENV=saas TOOL_BACKEND=<new address>`.
+- Every eval trial is a real conversation and counts against your plan's usage.
+
+**Clean up your tenant afterwards.** This removes only what `make import` created:
+
+```bash
+orchestrate agents remove -n claims_triage -k native
+for t in get_claim get_policy check_coverage calculate_payout issue_approved_payout list_my_claims \
+         assess_claim issue_payout flag_for_review injection_guard customer_id_mask \
+         payout_approval_flow decision_letter_flow; do
+  orchestrate tools remove -n $t
+done
+orchestrate connections remove -a nw_backend
+```
+
+## C. Developer Edition (optional)
+
+Developer Edition runs Orchestrate on your laptop in containers. `.env.example` lists the two ways to sign in (an Orchestrate account's API key, or an IBM entitlement key); IBM's [Developer Edition setup guide](https://developer.watson-orchestrate.ibm.com/developer_edition/wxOde_setup) explains which applies to your account.
+
+```bash
+python3.13 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
+cp .env.example .env                   # fill in your credentials
+orchestrate server start -e .env -l    # -l also starts Langfuse, which records each agent step
+orchestrate env activate local
+cd backend && uvicorn app:app --host 0.0.0.0 --port 8800 &
+make import eval gate
+```
+
+No tunnel is needed. The tools reach your laptop through the default `TOOL_BACKEND` address. As in B, the committed baseline comes from a different tenant: after a K=3 run you're happy with, run `make rebaseline`.
+
+## What's in the repo
+
+| Folder | What it holds |
+|---|---|
+| `agents/` | The agent definition: model, instructions, tools and identity setting |
+| `tools/` | The agent's Python tools, which enforce the business rules: cover dates, payout amount, a £5,000 approval limit, fraud checks, own claims only and no double payment |
+| `controls/` | Guardrail plugins that check each message before and after the model sees it |
+| `backend/` | A mock claims system with `/reset` and `/state`, so each test starts clean and can check the result |
+| `evals/` | Test cases, the expected end state of each one, the harness, the gate and the baseline |
+| `tests/` | Unit tests and a snapshot test of what the model sees of each tool. No model needed |
+| `sim/` | The simulator used by `make sim` |
+| `.github/workflows/` | CI for pull requests, nightly runs and releases. They start manually only, because they need a tenant or your own CI machine |
+| `flows/` | Three flows. `make import` uploads two (supervisor approval of a payout, a self-checking decision letter), but the agent doesn't call either yet. `claim_intake_flow.py` is a fixed-step version of claim handling, kept to compare with the agent |
+| `toolkits/` | An MCP server exposing the same claim rules (a guide exercise) |
+| `external/` | Two LangGraph agents for guide exercises: a fraud checker and an unfinished plan-act-verify agent |
+| `site-src/`, `docs/` | The guide's source and the built site |
+
+Each `make` target is one stage of the pipeline, so CI and your laptop run the same commands.
 
 ## Versions
 
-Code targets ADK 2.20 and evaluation framework 1.6.7, checked against the package source in
-December 2026. Flows compiled locally; confirm flow expressions and the collaborator goal
-format against a live Orchestrate instance.
+Tested with ADK 2.20 and evaluation framework 1.6.7 (December 2026). The install commands take the latest versions; pin these if something has changed.
 
 ## The site
 
-`docs/` is the GitHub Pages site, generated by `python site-src/build.py`. Code on the site is
-read from this repo at build time. Set your name and links in `CONFIG` at the top of
-`site-src/build.py`, rebuild, then enable Pages: *Settings → Pages → Deploy from a branch →
-main → /docs*.
+`docs/` is the GitHub Pages site, built with `python site-src/build.py`. The code shown on the site is read from this repo at build time, so the two can't drift apart.
 
 Independent learning project. Not affiliated with or endorsed by IBM.

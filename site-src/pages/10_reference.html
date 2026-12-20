@@ -8,7 +8,7 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <h2>Commands</h2>
 <div class="table-wrap"><table>
 <tr><th>Task</th><th>Command</th></tr>
-<tr><td>Backend URL for the tools</td><td><code>make connection TOOL_BACKEND=https://…</code> (key-value connection <code>nw_backend</code>)</td></tr>
+<tr><td>Backend URL for the tools</td><td><code>make connection ENV=saas TOOL_BACKEND=https://…</code> (key-value connection <code>nw_backend</code>)</td></tr>
 <tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend</code></td></tr>
 <tr><td>Import a flow</td><td><code>PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code></td></tr>
 <tr><td>Import an agent</td><td><code>orchestrate agents import -f agents/claims_triage.yaml</code></td></tr>
@@ -31,11 +31,13 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <h2>Metrics glossary</h2>
 <div class="table-wrap"><table>
 <tr><th>Metric</th><th>Measures</th><th>Use it for</th></tr>
-<tr><td>Journey Success</td><td>The conversation hit every expected goal in order</td><td>Debugging the path</td></tr>
+<tr><td>Journey Success (<code>is_success</code> column)</td><td>The conversation hit every expected goal in order</td><td>Debugging the path</td></tr>
 <tr><td>Tool Calling / Parameter F1</td><td>Right tools, right arguments</td><td>Tool design (E2)</td></tr>
 <tr><td>Agent Routing Accuracy</td><td>Supervisor picked the right collaborator</td><td>Multi-agent (E4)</td></tr>
 <tr><td>Faithfulness</td><td>Answer supported by retrieved text</td><td>RAG (E3)</td></tr>
-<tr><td>Rubric criteria</td><td>Binary, rule-linked checks by an LLM judge</td><td>Language quality (R6, R3 promises)</td></tr>
+<tr><td>Answer Relevancy</td><td>The answer addresses the question asked</td><td>RAG (E3)</td></tr>
+<tr><td>Agent Response Time</td><td>How long the agent takes to reply</td><td>Latency budget (20 s per reply)</td></tr>
+<tr><td>Rubric criteria</td><td>Binary, rule-linked checks by an LLM judge</td><td>Language quality (clause citations for R6; no false promises of payment for R3)</td></tr>
 <tr><td>outcome_correct</td><td>The backend's end state matches the rules</td><td>The release gate</td></tr>
 <tr><td>pass@k</td><td>Passed at least once in k trials</td><td>Capability: can it?</td></tr>
 <tr><td>pass^k</td><td>Passed every one of k trials</td><td>Reliability: will it, every time?</td></tr>
@@ -46,7 +48,7 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><th>Term</th><th>Meaning</th></tr>
 <tr><td>watsonx Orchestrate</td><td>IBM's platform for building and running AI agents, tools and workflows</td></tr>
 <tr><td>ADK</td><td>Agent Development Kit: the <code>orchestrate</code> CLI and Python package used to define, import and evaluate agents</td></tr>
-<tr><td>Developer Edition</td><td>Orchestrate running locally in containers; needs an IBM entitlement key. The alternative is a hosted SaaS tenant</td></tr>
+<tr><td>Developer Edition</td><td>Orchestrate running locally in containers, for development and testing. The alternative is a hosted SaaS tenant</td></tr>
 <tr><td>Draft / live</td><td>Each tenant's two environments. You import and evaluate in draft; customers use live; a release promotes draft to live</td></tr>
 <tr><td>react_core</td><td>The agent style used here: the model reasons, calls a tool, reads the result and repeats until it can reply</td></tr>
 <tr><td>Connection</td><td>A named set of credentials or settings (here <code>nw_backend</code>, holding the backend URL) that tools read at runtime</td></tr>
@@ -56,6 +58,9 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><td>Plugin</td><td>Python code that runs on every message as a pre-invoke or post-invoke hook</td></tr>
 <tr><td>Pre / post-invoke hook</td><td>Pre-invoke runs on the customer's message before the agent sees it; post-invoke runs on the reply before the customer sees it</td></tr>
 <tr><td>runtime_context</td><td>The signed-in session (here the customer ID) passed with each test conversation; tools read identity from it</td></tr>
+<tr><td>Tool contract</td><td>What the model sees of each tool: name, parameters, types, defaults and docstring, but not the body. The repo snapshots it and fails CI when it changes</td></tr>
+<tr><td>Manifest (fingerprint)</td><td>A file of separate hashes, one per asset class (model, instructions, tool contract, tool code and so on), written next to every eval run so a result is tied to exactly what was evaluated. Diffing two manifests decides which suites a pull request should run</td></tr>
+<tr><td>Gate statuses</td><td>OK, NEW, REGRESSION, FLAKY, FIXED, STILL FAILING and CAPABILITY DROP: the per-case verdicts of the regression gate. Only REGRESSION blocks a merge; the table on the <a href="#ci">CI page</a> defines each</td></tr>
 <tr><td>Baseline</td><td>The committed per-case results from main (<code>evals/baselines/regression.csv</code>) that a candidate run is compared with</td></tr>
 <tr><td>Floor</td><td>The minimum suite pass^k (0.83 here) a run must reach, on top of the per-case checks</td></tr>
 <tr><td>k</td><td>The number of trials per case. k=3 on pull requests, k=5 nightly and for releases</td></tr>
@@ -64,8 +69,25 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><td>GITHUB_STEP_SUMMARY</td><td>A file a job writes Markdown into; GitHub shows it on the run's summary page</td></tr>
 </table></div>
 
+<h2>Suite names</h2>
+<p>The change-impact map and the <code>manifest.py</code> diff name these suites.</p>
+<div class="table-wrap"><table>
+<tr><th>Suite</th><th>What runs</th></tr>
+<tr><td>unit</td><td>Tier 1: rules, backend and grader tests, no model</td></tr>
+<tr><td>contract</td><td>Tier 2: the tool-contract snapshot test</td></tr>
+<tr><td>contract (re-approve)</td><td>The snapshot changed on purpose: run <code>make contract-update</code> and have a reviewer approve the diff</td></tr>
+<tr><td>regression k=3 / k=5</td><td>The regression suite through the outcome harness, 3 or 5 trials per case, then the per-case gate</td></tr>
+<tr><td>regression k=3 (over-blocking)</td><td>The same suite, run to check that a guardrail change doesn't block real customers</td></tr>
+<tr><td>capability</td><td>New-capability cases; reported, never blocks</td></tr>
+<tr><td>rubric</td><td>The LLM judge's binary criteria (clause citations, no false promises)</td></tr>
+<tr><td>red-team / red-team smoke</td><td>The full red-team attack plan, or a three-attack subset for prompt changes (an exercise in this guide)</td></tr>
+<tr><td>routing</td><td>Agent Routing Accuracy, once there are collaborators (E4)</td></tr>
+<tr><td>RAG faithfulness, unanswerable refusals</td><td>Knowledge-base checks, once there is a knowledge base (E3)</td></tr>
+<tr><td>latency + cost</td><td>p95 response time and tokens per claim, from the trace store</td></tr>
+</table></div>
+
 <h2>Stages E1 to E11</h2>
-<p>E1 workflow versus agent · E2 consolidated tools and identity · E3 RAG (exercise) · E4 MCP and LangGraph (exercise) · E5 context engineering (exercise) · E6 generator and evaluator loop · E7 eval suite · E8 outcome grading · E9 guardrails and approval · E10 CI gate, release, rollback · E11 native versus custom harness (design sketch). Status per stage is on the <a href="#project">Project</a> page.</p>
+<p>E1 workflow versus agent · E2 consolidated tools and identity · E3 RAG (exercise) · E4 MCP and LangGraph (exercise) · E5 context engineering (exercise) · E6 generator and evaluator loop (exercise) · E7 eval suite · E8 outcome grading · E9 guardrails and approval (approval flow, platform controls and red-team: exercise) · E10 CI gate, release, rollback (release and rollback: not yet run) · E11 native versus custom harness (not yet run). Whether each stage is in the finished agent, and how its results were produced, is on the <a href="#project">Project</a> page.</p>
 
 <h2>Anti-patterns</h2>
 <div class="grid2">
