@@ -59,9 +59,19 @@ def assess(claim_id: str, detail: str = "concise", customer_id: str | None = Non
     else:
         action = "pay"
 
+    # Say the next call in the result itself (as tools/claims_toolkit.py does): models often
+    # report an action as done instead of making the second tool call.
+    next_step = {
+        "pay": f"Call issue_payout(claim_id='{claim_id}', amount_gbp={amount}) now, before replying. "
+               "Nothing is paid until it returns.",
+        "already_paid": "Call no other tool. Tell the customer this claim is already paid.",
+    }.get(action, f"Call flag_for_review for {claim_id} now, before replying, with the reason. "
+                  "Nothing is referred until it returns.")
+
     result = {
         "claim_id": claim_id,
         "recommended_action": action,
+        "next_step": next_step,
         "amount_gbp": amount if covered else 0,
         "clauses": [pol["clauses"][claim["type"]], pol["clauses"]["excess"]],
         "checks": {
