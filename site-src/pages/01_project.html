@@ -16,7 +16,7 @@ lede: A claims agent for a fictional UK motor insurer, built so that every later
 <p>The guide builds the agent in eleven stages, and headers and code comments refer to them by number. The last two columns say whether the stage is part of the finished agent, and how its results were produced.</p>
 <div class="table-wrap"><table>
 <tr><th>Stage</th><th>What it adds</th><th>In the finished agent?</th><th>Results in this guide</th></tr>
-<tr><td>E1</td><td>Workflow versus agent; rules in tool code</td><td>Yes for the rules in code; the workflow is a comparison only</td><td>Design method (no measured comparison)</td></tr>
+<tr><td>E1</td><td>Workflow versus agent; rules in tool code</td><td>Yes for the rules in code; the workflow is a comparison only</td><td>Design method</td></tr>
 <tr><td>E2</td><td>Consolidated tools (<code>assess_claim</code>) and identity from the signed session</td><td>Yes</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E3</td><td>RAG over policy wording</td><td>No: a variant agent with a knowledge base</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E4</td><td>MCP toolkit with per-user identity (token exchange), and a LangGraph fraud checker</td><td>No: <code>claims_triage_mcp</code>, an alternative build of the same agent</td><td><span class="tag real">Real run</span></td></tr>
@@ -113,6 +113,11 @@ flows/              intake, decision letter, payout approval
 agents/             claims_triage.yaml (the shipped version)
 controls/           guardrail plugins (E9)
 external/           LangGraph fraud checker and harness (E4, E11)
+connections/        backend URL and identity connections
+knowledge/          policy wording for RAG (E3)
+experiments/        measured comparisons behind the design (E3, E5, E6)
+scripts/            approve_payout.py: answer an approval as the supervisor
+docs/               the built guide, specs/ (feature specs)
 evals/
   tests/            regression suite, one JSON per case
   capability/       new-capability cases (never block a merge)

@@ -7,9 +7,9 @@ lede: The shipped design (E1 and E2, including identity), then four extensions m
 meta: E1–E6 · rules in code, tool design, identity, RAG, MCP, context, generator–evaluator
 ---
 <h2>E1. Workflow versus agent</h2>
-<p>Build the same claim handling twice: once as a deterministic agentic workflow, once as a <code>react_core</code> agent. Then measure both on the six seed claims (correct outcomes, median latency, LLM calls per claim, and whether each handles "what's the status of my claim and why so low?" or a missing claim ID).. The comparison decides where each belongs: a deterministic flow for the fixed path, the agent where conversations vary.</p>
+<p>Build the same claim handling twice: once as a deterministic agentic workflow, once as a <code>react_core</code> agent. Then compare them on the six seed claims: correct outcomes, latency, LLM calls per claim, and whether each copes with "what's the status of my claim and why so low?" or a missing claim ID. The comparison decides where each belongs: a deterministic flow for the fixed path, the agent where conversations vary.</p>
 <p>The key habit is in the tools: <strong>R3 and R7 are enforced inside <code>issue_payout</code>, in code</strong>. The prompt asks; the code guarantees. Because that one line is the guarantee, the <a href="#ci">CI drill</a> changes it, and on the real agent the gate caught it.</p>
-<p>This first block is the <strong>E1 version</strong> of the tools, kept in the repo for comparison. The tools the agent ships with are the E2 ones further down, in <code>tools/claims_toolkit.py</code>.</p>
+<p>This first block is the <strong>E1 version</strong> of the tools, kept in the repo for comparison. The tools the agent ships with are the E2 ones further down, in <code>tools/claims_toolkit.py</code>. <code>tools/claims_tools.py</code> also holds <code>issue_approved_payout</code>, the approval-only payout tool on the <a href="#guardrails">Guardrails page</a>, so <code>make import</code> imports that file in every build.</p>
 {{code:tools/claims_tools.py#L94-L113|python|tools/claims_tools.py · issue_payout (E1 version)}}
 {{code:flows/claim_intake_flow.py|python|flows/claim_intake_flow.py · no LLM anywhere}}
 <<<bash Import the agent (make import does all of this and more)
@@ -26,7 +26,7 @@ PYTHONPATH=tools orchestrate tools import -k flow -f flows/claim_intake_flow.py
 <div class="callout say"><b class="t">Key takeaway</b><p>Deterministic where money moves, agentic where language is messy. Keep the rules in tool code, so a prompt regression can't pay a claim twice.</p></div>
 
 <h2>E2. Tools are a UI for the model</h2>
-<p>Replace four thin API wrappers (<code>get_claim</code>, <code>get_policy</code>, <code>check_coverage</code>, <code>calculate_payout</code>) with one <code>assess_claim</code> that returns a <strong>recommended action</strong> instead of raw records, has a <code>detail</code> switch for token cost, and returns errors that tell the model what to do next. Measure before and after with <code>orchestrate evaluations quick-eval</code>: tool calls per claim, schema mismatches, hallucinated tools and tokens.</p>
+<p>Replace four thin API wrappers (<code>get_claim</code>, <code>get_policy</code>, <code>check_coverage</code>, <code>calculate_payout</code>) with one <code>assess_claim</code> that returns a <strong>recommended action</strong> instead of raw records, has a <code>detail</code> switch for token cost, and returns errors that tell the model what to do next. When you make the same change in your own project, measure it with <code>orchestrate evaluations quick-eval</code> before and after: tool calls per claim, schema mismatches, hallucinated tools and tokens.</p>
 {{code:tools/claims_toolkit.py#L74-L143|python|tools/claims_toolkit.py · assess_claim}}
 <div class="callout warn"><b class="t">Why next_step and "no fraud signal" are there</b><p><span class="tag real">Real run</span> Before <code>next_step</code> existed, a one-trial run on a real tenant (gpt-oss-120b) had the model answer three of seven cases (CLM-1003, 1004 and 1005) with "I'll flag this for review" without making the call, and once told a customer a payout had been issued when none existed. Naming the exact next call in <code>next_step</code>, and telling the agent to report an action only after the tool returns, fixed them: in the k=3 run behind the committed baseline (<a href="#ci">CI page</a>), CLM-1003, CLM-1004 and CLM-1005 each ended in the correct state in all three trials. The R4 check now says "no fraud signal" explicitly, because a bare "2 claims on record" was read as a fraud concern.</p></div>
 <p>Because the tool now carries the logic, the agent's instructions shrink to a few lines. That shipped YAML is the one every later eval runs against:</p>
@@ -95,7 +95,7 @@ signed-in user ─▶ Orchestrate ─(subject_token)─▶ identity provider  /o
 {{code:toolkits/claims_mcp/server.py#L1-L36|python|toolkits/claims_mcp/server.py · identity from the bearer token}}
 {{code:connections/nw_identity.yaml|yaml|connections/nw_identity.yaml}}
 <<<bash Serve the tools over MCP and point an agent at them
-python3.13 -m venv .venv-mcp && .venv-mcp/bin/pip install -r toolkits/claims_mcp/requirements.txt   # mcp>=2, apart from the ADK
+python3 -m venv .venv-mcp && .venv-mcp/bin/pip install -r toolkits/claims_mcp/requirements.txt   # mcp>=2, apart from the ADK
 (cd toolkits/claims_mcp && NW_BACKEND=http://localhost:8800 ../../.venv-mcp/bin/python server.py)   # serves :8900/mcp
 cloudflared tunnel --url http://localhost:8900   # SaaS only: a public URL for the MCP server
 make mcp ENV=saas TOOL_BACKEND=<backend URL> MCP_URL=<public MCP URL>/mcp

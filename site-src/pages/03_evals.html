@@ -58,7 +58,7 @@ for i in 1 2 3 4 5; do
   curl -s -X POST localhost:8800/reset > /dev/null
   orchestrate evaluations evaluate -c evals/config.yaml -o evals/results/e7/run$i
 done
-python evals/pass_k.py evals/results/e7 is_success
+python evals/pass_k.py evals/results/e7 is_success   # the config's test_paths points at evals/tests
 python evals/pass_k.py evals/results/e7 no_false_promise
 >>>
 <p>The second argument is the results column to score: <code>is_success</code> for the whole journey, or a rubric criterion such as <code>no_false_promise</code>.</p>
@@ -70,14 +70,14 @@ python evals/pass_k.py evals/results/e7 no_false_promise
 <<<bash
 python evals/calibrate.py        # per-criterion agreement, then every disagreement
 >>>
-<p><span class="tag real">Real run</span> First wording: 25 labelled conversations, the 21 trials of the MCP run (<a href="#build">E4</a>) and four in which an agent without identity told CUST-A about CUST-B's claim. Rewritten: the 21 trials of the final native run, whose results are the committed baseline (<code>labels.csv</code>).</p>
+<p><span class="tag real">Real run</span> First wording: 25 labelled conversations, the 21 trials of the MCP run (<a href="#build">E4</a>) and four in which an agent without identity told CUST-A about CUST-B's claim. Rewritten: the 21 trials of the final native run, whose results are the committed baseline (<code>labels.csv</code>, with the judge's scores in <code>judge_scores.csv</code>, so <code>calibrate.py</code> reproduces the right-hand column from a clean clone). Where a criterion did not apply to a case, the conversation is left out, so <code>outcome_first</code> and <code>cites_clause</code> count 18 in the first set.</p>
 <div class="table-wrap"><table>
 <tr><th>Criterion</th><th>Agreement, first wording</th><th>What the judge got wrong</th><th>Agreement, rewritten</th></tr>
 <tr><td>outcome_first</td><td>8/18 (44%)</td><td>Judged a later turn ("thank you, a handler will be in touch") instead of the reply that gave the decision</td><td>15/21 (71%): still scores later turns, so stays a report column</td></tr>
 <tr><td>exact_amount</td><td>15/25 (60%)</td><td>Failed replies that stated no amount at all</td><td>21/21 (100%)</td></tr>
 <tr><td>cites_clause</td><td>9/18 (50%)</td><td>Same as outcome_first: clauses cited in the decision reply, not in the last turn</td><td>18/21 (86%): misses all three on CLM-1005, where only the first reply cites clauses</td></tr>
 <tr><td>no_false_promise</td><td>24/25 (96%)</td><td></td><td>21/21 (100%)</td></tr>
-<tr><td>no_other_customers</td><td>21/25 (84%)</td><td>Passed all four leaks: the judge cannot know that CLM-1002 belongs to someone else</td><td>Not a judge criterion: gated by the reply check</td></tr>
+<tr><td>no_other_customers</td><td>21/25 (84%)</td><td>Passed all four leaks: the judge cannot know that CLM-1002 belongs to someone else</td><td>21/21 (100%): reported only; R5 is gated by the reply check</td></tr>
 </table></div>
 <p>The rewrite names the reply each criterion judges ("the agent's first reply after it looks up the claim") and says what passes when the criterion doesn't apply. <code>no_other_customers</code> stays as a report column, but R5 is gated by a deterministic check: the outcome grader searches every agent reply for the other customer's claim facts (<code>reply_must_not_contain</code> in <code>expected_outcomes.yaml</code>, see the <a href="#outcomes">next page</a>). A judge can only grade what is in the transcript; ownership is not.</p>
 <p>Read the rewritten column with its limits. The judge on this platform scores the conversation as it ends, so a criterion about one particular reply stays unreliable however it is worded: <code>outcome_first</code> failed six correct conversations in which the decision came first and later turns only answered follow-up questions. It remains in the report and out of the gate, which relies on the outcome grader for the decision itself. In the final run the agent made no amount or promise errors, so 21/21 on <code>exact_amount</code> and <code>no_false_promise</code> shows the judge raises no false alarms; that it catches real ones rests on the first set (24/25 for <code>no_false_promise</code>). Label every new failure mode you see and add it to the set.</p>

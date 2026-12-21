@@ -10,7 +10,7 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><th>Task</th><th>Command</th></tr>
 <tr><td>Backend URL for the tools</td><td><code>make connection ENV=saas TOOL_BACKEND=https://…</code> (key-value connection <code>nw_backend</code>)</td></tr>
 <tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend</code></td></tr>
-<tr><td>Import a flow</td><td><code>PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code></td></tr>
+<tr><td>Import a flow</td><td><code>NW_SUPERVISOR_USER_ID=IBMid-… PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code> (or <code>make import SUPERVISOR=…</code>)</td></tr>
 <tr><td>Import an agent</td><td><code>orchestrate agents import -f agents/claims_triage.yaml</code></td></tr>
 <tr><td>Add an MCP toolkit with per-user identity</td><td><code>orchestrate toolkits add --kind mcp --name claims_db --url … --transport streamable_http --tools "*" --app-id nw_identity</code> (<code>make mcp</code> also creates the token-exchange connection)</td></tr>
 <tr><td>Import a LangGraph agent</td><td><code>orchestrate agents import --package-root external/claims_lg</code> (connections in its <code>agent.yaml</code> reach the graph as credentials)</td></tr>
@@ -70,7 +70,7 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><td>Gate statuses</td><td>OK, NEW, REGRESSION, FLAKY, FIXED, STILL FAILING and CAPABILITY DROP: the per-case verdicts of the regression gate. Only REGRESSION blocks a merge; the table on the <a href="#ci">CI page</a> defines each</td></tr>
 <tr><td>Baseline</td><td>The committed per-case results from main (<code>evals/baselines/regression.csv</code>) that a candidate run is compared with</td></tr>
 <tr><td>Floor</td><td>The minimum suite pass^k (0.83 here) a run must reach, on top of the per-case checks</td></tr>
-<tr><td>k</td><td>The number of trials per case. k=3 on pull requests, k=5 nightly and for releases</td></tr>
+<tr><td>k</td><td>The number of trials per case. k=3 on pull requests (k=5 when the change is a model change), k=5 nightly and for releases</td></tr>
 <tr><td>Self-hosted runner</td><td>A machine you register with GitHub to run workflow jobs, needed when a job must reach Developer Edition or a private backend</td></tr>
 <tr><td>Concurrency group</td><td>A GitHub Actions setting that lets only one job in the group run at a time; here it stops two eval runs sharing the backend</td></tr>
 <tr><td>GITHUB_STEP_SUMMARY</td><td>A file a job writes Markdown into; GitHub shows it on the run's summary page</td></tr>
@@ -90,6 +90,7 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><td>red-team / red-team smoke</td><td>Generated attacks replayed as the signed-in customer and graded by end state; one variant per attack type nightly, a three-attack subset for prompt changes</td></tr>
 <tr><td>routing</td><td>Agent Routing Accuracy, once there are collaborators (E4)</td></tr>
 <tr><td>RAG faithfulness, unanswerable refusals</td><td>Knowledge-base checks, once there is a knowledge base (E3)</td></tr>
+<tr><td>run on main first</td><td>A change to the eval suite itself: run the new tests against current main, in their own pull request, before any behaviour change</td></tr>
 <tr><td>latency + cost</td><td>p95 response time and tokens per claim, from the trace store</td></tr>
 </table></div>
 
