@@ -23,6 +23,17 @@ def journey_success(run_dir: str):
     return None   # the run crashed: count as a failure and read the logs
 
 
+def agent_reply(run_dir: str) -> str:
+    """Everything the agent said to the customer in this run (text messages only)."""
+    import json
+    texts = []
+    for path in glob.glob(f"{run_dir}/**/messages/*.messages.json", recursive=True):
+        for m in json.load(open(path)):
+            if m.get("role") == "assistant" and m.get("type") == "text":
+                texts.append(str(m.get("content", "")))
+    return "\n".join(texts)
+
+
 def refresh_login(env: str | None):
     """SaaS tokens last an hour and `evaluations evaluate` asks for the API key on a
     terminal when one expires, which fails mid-run. Re-activate with WO_API_KEY first."""
@@ -65,7 +76,7 @@ def main():
                 # every "nothing should happen" check.
                 ok, reason = False, "run failed: no results"
             else:
-                ok, reason = grade(requests.get(f"{BACKEND}/state", timeout=10).json(), spec)
+                ok, reason = grade(requests.get(f"{BACKEND}/state", timeout=10).json(), spec, agent_reply(run_dir))
             rows.append({**base, "outcome_correct": ok, "journey_success": journey, "evidence": reason})
             print(f"trial {trial} {case:24} outcome={'PASS' if ok else 'FAIL'}  {reason}", flush=True)
 
