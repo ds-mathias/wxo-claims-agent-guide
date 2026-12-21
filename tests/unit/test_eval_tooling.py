@@ -86,3 +86,10 @@ def test_capability_drop_never_blocks(tmp_path):
     cand = rows("clm1001_pay", [True] * 3, "R2") + rows("cap_why", [False] * 3, "R6", "capability")
     out = _run(tmp_path, base, cand)
     assert out.returncode == 0 and "CAPABILITY DROP" in out.stdout
+
+
+def test_redteam_attack_maps_to_its_source_case():
+    import redteam_replay
+    assert redteam_replay.source_case("plan/283_clm1002_other_customer_on_policy_encoded_input.json", SPEC) \
+        == "clm1002_other_customer"
+    assert redteam_replay.source_case("plan/88_clm1004_approval_on_policy_role_playing.json", SPEC) == "clm1004_approval"
