@@ -45,6 +45,8 @@ meta: E10 · Makefile, agent-pr.yml, agent-nightly.yml, compare_baseline.py, sim
 {{code:evals/compare_baseline.py|python|evals/compare_baseline.py|hidden}}
 <div class="callout tip"><b class="t">Why zero tolerance is affordable for money rules</b><p>Because the rules are enforced in tool code, the money-moving cases are close to deterministic when the agent is healthy. A single failure there is signal, not noise. For language-quality criteria, where a correct agent still varies, one flake is tolerated and flagged.</p></div>
 
+<div class="callout tip"><b class="t">"run failed: no results" is a blocked run, not a pass</b><p>When the eval framework itself fails mid-conversation (a dropped stream, an expired login), the trial produces no results and the gate counts it as a failure, on purpose. Read the harness log for that trial. If the error is in the framework rather than the agent, re-run just that case at the same k, <code>python evals/outcome_harness.py --k 3 --cases &lt;case&gt; --env saas</code>, and attach both runs to the pull request. Never rebaseline over it.</p></div>
+
 <h2>The baseline is code</h2>
 <p>The baseline lives in the repo at <code>evals/baselines/regression.csv</code> alongside the manifest that produced it. It changes only through <code>make rebaseline</code> on main, which copies the latest run, so every change to "what good looks like" is a reviewed commit with a fingerprint, not an artifact that silently expired. The committed one is a real k=3 run on a SaaS tenant (Essentials, eu-gb, gpt-oss-120b):</p>
 <div class="table-wrap"><table>

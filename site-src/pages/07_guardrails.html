@@ -34,6 +34,13 @@ make import ENV=saas TOOL_BACKEND=https://… SUPERVISOR=IBMid-XXXXXXXXXX   # th
 >>>
 <p>The supervisor is configuration, not code. Take their IBMid from IBM Cloud (<em>Manage → Access (IAM) → Users</em>); the flow strips the <code>IBMid-</code> prefix, which is the form the assignment expects. In production, point it at the claims-supervisor role your identity team maintains, and run one approval after every import to confirm the form reached that person: an ID the platform cannot resolve leaves the form unassigned, and the chat that started the flow then answers it.</p>
 <p>A supervisor decides in the Orchestrate UI. A case-management system can decide through the tenant's flows MCP endpoint instead, which is how the run below was driven: <code>scripts/approve_payout.py</code> lists approvals waiting for input and answers them with the supervisor's own API key.</p>
+<<<bash Check an approval end to end after each import
+python evals/outcome_harness.py --k 1 --cases clm1004_approval --agent claims_triage_approval --env saas
+curl -s localhost:8800/state      # a few seconds later: one review "Awaiting supervisor approval", no payout
+WO_INSTANCE=<instance URL> WO_API_KEY=<supervisor's key> .venv-mcp/bin/python scripts/approve_payout.py approve
+curl -s localhost:8800/state      # one payout of £8,000; CLM-1004 is paid
+>>>
+<p>The script prints who each waiting form is assigned to: it must be the supervisor. The flow runs asynchronously, so the harness can grade the conversation before the flow's first step has opened the review and report "found 0 reviews"; for this agent, read the end state from <code>/state</code> instead. (<code>.venv-mcp</code> is the virtual environment with the MCP client, set up on the <a href="#build">Build page</a>.)</p>
 <p><span class="tag real">Real run</span> <code>claims_triage_approval</code>, SaaS tenant, CLM-1004 (assessed £8,000) as customer CUST-C:</p>
 <div class="table-wrap"><table>
 <tr><th>Step</th><th>Backend state</th></tr>
