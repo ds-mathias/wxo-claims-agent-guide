@@ -6,7 +6,7 @@ title: Ship it and keep it shipped
 lede: Draft to live with a gate and a named human in between, a rollback that is a command rather than a scramble, a model-upgrade playbook, and a production loop where every failure becomes a test case.
 meta: E10 · agent-release.yml · rollback, monitoring and the production flywheel
 ---
-<div class="callout warn"><b class="t">A procedure, not a result</b><p><span class="tag sketch">Not yet run</span> This page is the release procedure. Its steps have not been run against a live environment in this guide.</p></div>
+<div class="callout tip"><b class="t">What was run</b><p><span class="tag real">Real run</span> On the SaaS tenant: <code>make deploy</code> promoted the gated draft to live (live version 1). <code>make rollback</code> from a release tag then created the worktree, imported the tagged assets, re-ran the gate at k=3 (21 of 21 trials correct, suite pass^3 1.00, gate PASS) and redeployed (live version 2). The GitHub release workflow runs the same Makefile targets; it needs a runner with access to your tenant.</p></div>
 <h2>Draft and live</h2>
 <p>watsonx Orchestrate separates a <strong>draft</strong> environment, where you import and evaluate, from <strong>live</strong>, where users are. Evaluations run against draft. The release is the act of promoting a draft that passed the gate.</p>
 <<<bash Manual release on a SaaS tenant
@@ -26,6 +26,7 @@ make deploy                    # promotes claims_triage to live
 <<<bash
 make rollback TAG=v1.4.0 ENV=saas TOOL_BACKEND=https://<your backend>   # v1.4.0 is an example: use your last green tag
 >>>
+<p>The rollback keeps the gate's evidence: before it removes the worktree it copies the run to <code>evals/results/rollback-&lt;tag&gt;</code>, which is the record that the redeployed version passed.</p>
 <p>Two habits make this work. Keep tool code and agent YAML in the same repo and the same tag, so you never roll back a prompt onto tools it wasn't tested with. And prefer <strong>fix forward</strong> when the regression is understood: rollback is for when it isn't.</p>
 
 <h2>Upgrading the model is a release</h2>

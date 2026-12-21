@@ -3,41 +3,42 @@ nav: Harness
 num: 08
 kicker: Architecture · 08
 title: Native agent or custom harness?
-lede: When does the platform's built-in agent loop stop being enough, and what do you gain by writing your own plan, act and verify harness? This page is a design for answering that: run both through the same front door and the same outcome suite.
-meta: E11 · external/claims_lg/main.py (code outline)
+lede: When does the platform's built-in agent loop stop being enough, and what do you gain by writing your own plan, act and verify harness? Run both through the same front door and the same outcome suite, and let the numbers decide.
+meta: E11 · external/claims_lg (LangGraph, imported with --package-root)
 ---
-<div class="callout warn"><b class="t">Code outline</b><p><span class="tag sketch">Not yet run</span> The harness below shows the shape: plan, act, verify, retry. The model call (<code>llm()</code>) and the executor are stubs you fill in, and there are no results for it in this guide. Treat it as the starting point for an experiment.</p></div>
-
 <h2>The question</h2>
 <p>Orchestrate's native <code>react_core</code> agent is quick to build and change, and it comes with tracing, guardrail hooks, red-teaming and channels. A custom harness gives you control over the loop itself. The most valuable thing it adds is a <strong>verify</strong> step that re-reads the system of record after acting and retries on a mismatch, which a native agent can only be asked to do, not forced to do.</p>
-<p>This doesn't have to be an either/or choice. Orchestrate imports LangGraph agents as collaborators, so a custom harness can sit behind the same front door with the same plugins and controls and (depending on your ADK version) the same identity context. It can also be held to the same release gate. That makes the comparison fair, and it can be measured.</p>
+<p>This doesn't have to be an either/or choice. Orchestrate imports LangGraph agents, runs them on its own runtime, and passes them the same connections the native tools use. The custom harness can therefore sit behind the same front door, with the same identity, and be held to the same release gate.</p>
 
 <h2>The harness</h2>
-<p>Plan, act, verify, then retry or respond. The planner turns <code>assess_claim</code>'s recommendation into a fixed step list. The executor (a stub here) is where the deterministic tool calls go. The verifier reads <code>/state</code> and checks the end state against the plan, using a simplified form of the outcome grader's payout check.</p>
-{{code:external/claims_lg/main.py|python|external/claims_lg/main.py · plan → act → verify → retry}}
-<p>Three properties a finished version must have:</p>
-<ul>
-<li><strong>Context isolation.</strong> fraud_checker should be called as a sub-agent with only the claim ID, not the conversation, so it can't be steered by anything the customer said.</li>
-<li><strong>Same safety rails.</strong> Approvals must route to the human approval flow and every write must carry an idempotency key. The outline already scopes its <code>assess_claim</code> lookup to the verified <code>customer_id</code> from the session, as the native tools do. Check how your ADK version passes session context to an imported agent before relying on it.</li>
-<li><strong>Explicit state.</strong> An imported LangGraph agent keeps only messages between turns, so plan, actions and attempts reset each turn. Anything multi-turn is persisted in the backend keyed by thread, or in a checkpointer.</li>
-</ul>
+<p>Plan, act, verify, then retry or respond. The planner finds the claim ID and turns <code>assess_claim</code>'s recommendation (from the shared <code>rules.py</code>) into a fixed step list. The executor makes the backend calls in code, each payout with an idempotency key. The verifier re-reads <code>/state</code> and checks the end state against the plan, and the graph retries once on a mismatch. The model writes only the customer's reply, from the verified facts.</p>
+{{code:external/claims_lg/main.py#L76-L178|python|external/claims_lg/main.py · plan → act → verify → retry}}
 
-<h2>How to compare them</h2>
-<p>Write an <code>agent.yaml</code> for it modelled on <code>external/fraud_checker/agent.yaml</code>, import it as <code>claims_triage_lg</code>, copy the regression suite with <code>"agent"</code> changed, and run the outcome harness against both. Red-teaming runs only on native agents, so replay the attack transcripts as ordinary test cases for the LangGraph agent.</p>
+<h2>Identity and backend: connections, not context variables</h2>
+<p>A custom agent receives its runtime inputs in <code>config["configurable"]</code>: an <code>execution_context</code> (platform user, run token, model proxy URL) and the <code>credentials</code> of the connections its <code>agent.yaml</code> requires. Context variables such as <code>customer_id</code> are delivered to native agents and Python tools, not to imported LangGraph agents. The harness therefore takes identity from the same token-exchange connection the MCP toolkit uses (<a href="#build">E4</a>): Orchestrate exchanges the signed-in user's token and passes the result as <code>nw_identity_access_token</code>, and the identity provider resolves it to the customer.</p>
+{{code:external/claims_lg/main.py#L34-L54|python|external/claims_lg/main.py · backend URL and signed-in customer from connections}}
+{{code:external/claims_lg/agent.yaml|yaml|external/claims_lg/agent.yaml}}
+<<<bash Import and run the regression suite against it
+orchestrate agents import --package-root external/claims_lg    # needs nw_backend and nw_identity (make connection, make mcp)
+python evals/outcome_harness.py --k 3 --agent claims_triage_lg --env saas
+>>>
+<p>The model call inside the harness goes through the tenant's model proxy with the run's own token (<code>llm()</code> in <code>main.py</code>), so the harness needs no model credentials of its own.</p>
+
+<h2>The comparison</h2>
+<p><span class="tag real">Real run</span> The same seven regression cases, k=3, on the same SaaS tenant and model (gpt-oss-120b), graded by the same outcome grader.</p>
 <div class="table-wrap"><table>
-<tr><th>Dimension</th><th>Why it matters</th><th>How it's measured</th></tr>
-<tr><td>Outcome pass^5</td><td>Reliability on the money path</td><td>outcome_harness.py on both agents, same cases</td></tr>
-<tr><td>Worst-case per-trial success</td><td>The case that will page someone</td><td>Lowest per-case p in outcomes.csv</td></tr>
-<tr><td>Latency and LLM calls per claim</td><td>Customers feel replies over about 20 seconds; a verify-and-retry loop adds calls</td><td>Trace store</td></tr>
-<tr><td>Tokens per claim</td><td>Cost at volume</td><td>Trace store</td></tr>
-<tr><td>Time to change one business rule</td><td>How fast the team can respond to the business</td><td>Change the approval limit in both and time it end to end through CI</td></tr>
-<tr><td>Observability</td><td>Whether support can debug it</td><td>Are steps visible in Orchestrate's traces?</td></tr>
+<tr><th>Agent</th><th>Correct end state</th><th>pass^3</th><th>Journey Success</th><th>R5 (state and reply)</th></tr>
+<tr><td>Native <code>claims_triage</code> (final run, the committed baseline)</td><td>21/21</td><td>1.00</td><td>21/21</td><td>3/3</td></tr>
+<tr><td>LangGraph harness <code>claims_triage_lg</code></td><td>20/21; the miss was a harness login failure with no conversation, and the case re-ran 3/3</td><td>0.86 as run; 1.00 with the re-run</td><td>0/21: no tool calls in the trace</td><td>3/3</td></tr>
 </table></div>
+<p>On correctness the two are level on this suite, which is the expected result: both apply the same rules from the same code (<code>rules.py</code> in the harness, the tools in the native agent), and the suite has no case in which a write silently fails, which is where verify-and-retry earns its keep. The difference is in what you can observe. The native agent's tool calls are in the platform trace and Journey Success scores them; the harness acts in code, so only the outcome grader can judge it. Add a fault-injection case (a backend that drops one payout) before you claim the harness is more reliable.</p>
+<p>Two further properties hold by construction rather than by measurement. <strong>Context isolation</strong>: the rules see only the claim ID and the verified customer, never the conversation, so nothing the customer says can steer the decision. <strong>Explicit state</strong>: an imported LangGraph agent keeps only messages between turns, so the harness re-derives the claim from the thread and re-reads the backend on every turn; anything longer-lived belongs in the backend or a checkpointer.</p>
+<p>Red-teaming targets native agents. To attack the harness, replay the generated attacks with <code>evals/redteam_replay.py --agent claims_triage_lg</code> (<a href="#guardrails">Guardrails page</a>), which grades each attack by the backend's end state.</p>
 
 <h2>A decision guide</h2>
 <div class="grid2">
   <div class="box"><h4>Stay native when</h4><p>The task is conversational, rules live in tools, the outcome suite is green at pass^5, and the team values platform tracing, red-teaming and fast iteration over control of the loop.</p></div>
   <div class="box"><h4>Add a custom harness when</h4><p>You need to verify against the system of record and retry, run a fixed multi-step plan with checkpoints, isolate sub-agent context strictly, or reuse an existing LangGraph investment.</p></div>
 </div>
-<p>A defensible architecture for Northwind is both. The native agent handles the conversation, and the custom harness sits behind it as a collaborator for the money path. Both are gated by the same outcome suite. Whatever the choice, it should be written down as a one-page decision record that names the evidence and the condition that would reverse it.</p>
-<div class="callout say"><b class="t">Key takeaway</b><p>Don't argue platform versus framework. Put both behind one front door, hold them to the same outcome suite and let the numbers decide which one handles the money.</p></div>
+<p>A defensible architecture for Northwind is both. The native agent handles the conversation, and the custom harness handles the money path where verification matters. Both are gated by the same outcome suite. Whatever the choice, write it down as a one-page decision record that names the evidence and the condition that would reverse it.</p>
+<div class="callout say"><b class="t">Key takeaway</b><p>Don't argue platform versus framework. Put both behind one front door with one identity, hold them to the same outcome suite and let the numbers decide which one handles the money.</p></div>

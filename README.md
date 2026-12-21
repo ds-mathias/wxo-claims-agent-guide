@@ -77,7 +77,15 @@ make gate                   # compare each case with the committed baseline
 
 The committed baseline in `evals/baselines/` comes from the author's tenant. Your model and tenant will behave a little differently, so once a K=3 run looks right, run `make rebaseline` to make it your baseline, and use `make gate` from then on. `evals/baselines/README.md` explains more.
 
-**Good to know**
+**4. Optional: the rest of the guide.** Each of these is a page of the guide; run them after step 3.
+
+```bash
+make import ENV=saas TOOL_BACKEND=<tunnel> SUPERVISOR=IBMid-XXXXXXXXXX   # supervisor approval (Guardrails page)
+make mcp ENV=saas TOOL_BACKEND=<tunnel> MCP_URL=<MCP server tunnel>/mcp  # MCP toolkit with per-user identity (Build page)
+make redteam ENV=saas                                                    # generated attacks, graded by end state
+```
+
+
 
 - The eval harness talks to the mock system directly on `localhost:8800`, to reset it and read the result. Only the agent's tools use the tunnel.
 - While the tunnel is running, the mock system is public. Stop the tunnel when you finish.
@@ -88,12 +96,17 @@ The committed baseline in `evals/baselines/` comes from the author's tenant. You
 
 ```bash
 orchestrate agents remove -n claims_triage -k native
+orchestrate agents remove -n claims_triage_approval -k native    # if you named a SUPERVISOR
 for t in get_claim get_policy check_coverage calculate_payout issue_approved_payout list_my_claims \
          assess_claim issue_payout flag_for_review injection_guard customer_id_mask \
          payout_approval_flow decision_letter_flow; do
   orchestrate tools remove -n $t
 done
 orchestrate connections remove -a nw_backend
+# after make mcp:
+orchestrate agents remove -n claims_triage_mcp -k native
+orchestrate toolkits remove -n claims_db
+orchestrate connections remove -a nw_identity
 ```
 
 ## C. Developer Edition (optional)
@@ -116,17 +129,18 @@ No tunnel is needed. The tools reach your laptop through the default `TOOL_BACKE
 
 | Folder | What it holds |
 |---|---|
-| `agents/` | The agent definition: model, instructions, tools and identity setting |
+| `agents/` | The shipped agent, plus the variants the guide compares: with supervisor approval, and with the MCP toolkit |
 | `tools/` | The agent's Python tools, which enforce the business rules: cover dates, payout amount, a £5,000 approval limit, fraud checks, own claims only and no double payment |
 | `controls/` | Guardrail plugins that check each message before and after the model sees it |
 | `backend/` | A mock claims system with `/reset` and `/state`, so each test starts clean and can check the result |
-| `evals/` | Test cases, the expected end state of each one, the harness, the gate and the baseline |
+| `evals/` | Test cases, the expected end state of each one, the harness, the gate, the baseline, red-team replay and judge calibration |
 | `tests/` | Unit tests and a snapshot test of what the model sees of each tool. No model needed |
 | `sim/` | The simulator used by `make sim` |
+| `exercises/` | Runners and variant agents for the guide's measured comparisons (RAG, context engineering, decision letters, approvals) |
 | `.github/workflows/` | CI for pull requests, nightly runs and releases. They start manually only, because they need a tenant or your own CI machine |
-| `flows/` | Three flows. `make import` uploads two (supervisor approval of a payout, a self-checking decision letter), but the agent doesn't call either yet. `claim_intake_flow.py` is a fixed-step version of claim handling, kept to compare with the agent |
-| `toolkits/` | An MCP server exposing the same claim rules (a guide exercise) |
-| `external/` | Two LangGraph agents for guide exercises: a fraud checker and an unfinished plan-act-verify agent |
+| `flows/` | Supervisor approval of large payouts (imported when you name a supervisor: `make import SUPERVISOR=IBMid-…`), a self-checking decision letter, and `claim_intake_flow.py`, a fixed-step version of claim handling kept to compare with the agent |
+| `toolkits/` | An MCP server exposing the same claim rules, scoped to the signed-in customer through a token-exchange connection (`make mcp`) |
+| `external/` | Two LangGraph agents that take identity from the same connection: a plan-act-verify version of the claims agent, and a fraud checker |
 | `site-src/`, `docs/` | The guide's source and the built site |
 
 Each `make` target is one stage of the pipeline, so CI and your laptop run the same commands.

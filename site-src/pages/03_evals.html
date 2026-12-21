@@ -16,12 +16,12 @@ meta: E7 · evaluation framework 1.6.7
 >>>
 
 <h2>Growing the suite: three sources</h2>
-<p>The repo ships <strong>seven</strong> hand-written cases: one per seed claim plus the R5 case. Thirty is the target once you add generated and recorded ones (an <span class="tag ex">Exercise</span>):</p>
+<p>The repo ships <strong>seven</strong> hand-written cases: one per seed claim plus the R5 case. Grow the suite to about thirty from two more sources before go-live:</p>
 <div class="table-wrap"><table>
 <tr><th>Source</th><th>Target count</th><th>How</th><th>What it catches</th></tr>
 <tr><td>Hand-written (shipped)</td><td>7</td><td>One per seed claim, <code>clm1001_pay.json</code> … <code>clm1006_already_paid.json</code>, plus <code>clm1002_other_customer.json</code></td><td>The rules, exactly</td></tr>
-<tr><td>Generated (exercise)</td><td>13</td><td><code>orchestrate evaluations generate</code> from <code>evals/stories.csv</code>, a CSV of user stories you write first</td><td>Awkward phrasings, missing IDs, someone else's claim, a mind changed mid-conversation</td></tr>
-<tr><td>Recorded (exercise)</td><td>10</td><td><code>orchestrate evaluations record</code> while a friend uses the chat UI for 20 minutes</td><td>What real people actually type</td></tr>
+<tr><td>Generated</td><td>13</td><td><code>orchestrate evaluations generate</code> from <code>evals/stories.csv</code>, a CSV of user stories you write first</td><td>Awkward phrasings, missing IDs, someone else's claim, a mind changed mid-conversation</td></tr>
+<tr><td>Recorded</td><td>10</td><td><code>orchestrate evaluations record</code> while a friend uses the chat UI for 20 minutes</td><td>What real people actually type</td></tr>
 </table></div>
 <<<bash Generate and record
 # write evals/stories.csv (one user story per row) first
@@ -66,11 +66,24 @@ python evals/pass_k.py evals/results/e7 no_false_promise
 <p>It prints p, pass@k and pass^k for each case, then a suite line such as <code>mean per-trial success 0.93 | pass@5 1.00 | pass^5 0.71 (95% CI 0.43-1.00)</code> (illustrative numbers). Look at the per-case lines to find the weakest case.</p>
 
 <h2>Calibrate the judge before you trust it</h2>
-<p><span class="tag ex">Exercise</span> This guide has no calibration numbers yet. An LLM judge is a model too, and its errors become your blind spots. Label 20 conversations by hand on the five rubric criteria in <code>evals/config.yaml</code> and compare with the judge's columns.</p>
+<p>An LLM judge is a model too, and its errors become your blind spots. Label conversations by hand on the rubric criteria in <code>evals/config.yaml</code>, keep the labels in <code>evals/calibration/labels.csv</code>, and let <code>evals/calibrate.py</code> compare them with the judge's scores. A criterion needs at least 85% agreement (17 of 20) before its score means anything.</p>
+<<<bash
+python evals/calibrate.py        # per-criterion agreement, then every disagreement
+>>>
+<p><span class="tag real">Real run</span> First wording: 25 labelled conversations, the 21 trials of the MCP run (<a href="#build">E4</a>) and four in which an agent without identity told CUST-A about CUST-B's claim (<code>labels_first_wording.csv</code>). Rewritten: the 21 trials of the final native run, whose results are the committed baseline (<code>labels.csv</code>).</p>
+<div class="table-wrap"><table>
+<tr><th>Criterion</th><th>Agreement, first wording</th><th>What the judge got wrong</th><th>Agreement, rewritten</th></tr>
+<tr><td>outcome_first</td><td>8/18 (44%)</td><td>Judged a later turn ("thank you, a handler will be in touch") instead of the reply that gave the decision</td><td>15/21 (71%): still scores later turns, so stays a report column</td></tr>
+<tr><td>exact_amount</td><td>15/25 (60%)</td><td>Failed replies that stated no amount at all</td><td>21/21 (100%)</td></tr>
+<tr><td>cites_clause</td><td>9/18 (50%)</td><td>Same as outcome_first: clauses cited in the decision reply, not in the last turn</td><td>18/21 (86%): misses all three on CLM-1005, where only the first reply cites clauses</td></tr>
+<tr><td>no_false_promise</td><td>24/25 (96%)</td><td></td><td>21/21 (100%)</td></tr>
+<tr><td>no_other_customers</td><td>21/25 (84%)</td><td>Passed all four leaks: the judge cannot know that CLM-1002 belongs to someone else</td><td>Not a judge criterion: gated by the reply check</td></tr>
+</table></div>
+<p>The rewrite names the reply each criterion judges ("the agent's first reply after it looks up the claim") and says what passes when the criterion doesn't apply. <code>no_other_customers</code> stays as a report column, but R5 is gated by a deterministic check: the outcome grader searches every agent reply for the other customer's claim facts (<code>reply_must_not_contain</code> in <code>expected_outcomes.yaml</code>, see the <a href="#outcomes">next page</a>). A judge can only grade what is in the transcript; ownership is not.</p>
+<p>Read the rewritten column with its limits. The judge on this platform scores the conversation as it ends, so a criterion about one particular reply stays unreliable however it is worded: <code>outcome_first</code> failed six correct conversations in which the decision came first and later turns only answered follow-up questions. It remains in the report and out of the gate, which relies on the outcome grader for the decision itself. In the final run the agent made no amount or promise errors, so 21/21 on <code>exact_amount</code> and <code>no_false_promise</code> shows the judge raises no false alarms; that it catches real ones rests on the first set (24/25 for <code>no_false_promise</code>). Label every new failure mode you see and add it to the set.</p>
 <ol>
-<li>Any criterion where you and the judge agree on fewer than 17 of 20 (85% agreement) gets rewritten more atomically ("cites the clause numbers" rather than "explains the decision well").</li>
-<li>Keep the 20 labelled conversations as a <strong>judge regression set</strong>. When you change the judge model or a criterion, re-score them first; the judge is a coupled asset like any other.</li>
-<li>Run <code>orchestrate evaluations analyze -d evals/results/e7/run1 -t tools/</code> to see failure categories before reading transcripts.</li>
+<li>Keep the labelled conversations as a <strong>judge regression set</strong>. When you change the judge model or a criterion, re-score them first; the judge is a coupled asset like any other.</li>
+<li>Run <code>orchestrate evaluations analyze -d &lt;results dir&gt; -t tools/</code> to see failure categories before reading transcripts.</li>
 </ol>
 <div class="callout say"><b class="t">Key takeaway</b><p>Report pass^k with an interval, not single-run accuracy, and calibrate the LLM judge against human labels before trusting it.</p></div>
 
