@@ -830,11 +830,7 @@ def owns(customer_id: str, claim_id: str) -&gt; bool:
 def list_my_claims(ctx: Context) -&gt; dict:
     &quot;&quot;&quot;List the signed-in customer&#x27;s own claims. Use this when the customer has not given a claim ID.&quot;&quot;&quot;
     cid = caller(ctx)
-    return {&quot;claims&quot;: claims_for(cid)} if cid else NO_IDENTITY
-
-
-@mcp.tool()
-def assess_claim(claim_id: str, ctx: Context, detail: str = &quot;concise&quot;) -&gt; str:</pre></figure>
+    return {&quot;claims&quot;: claims_for(cid)} if cid else NO_IDENTITY</pre></figure>
 <figure class="code" data-lang="yaml"><figcaption><span>connections/nw_identity.yaml</span><button type="button">Copy</button></figcaption><pre># Per-user identity for the MCP toolkit (E4): an OAuth token exchange (RFC 8693).
 # Orchestrate posts the signed-in user&#x27;s token to the identity provider&#x27;s token URL and
 # sends the access token it gets back as &quot;Authorization: Bearer&quot; on every MCP call.
@@ -1471,8 +1467,7 @@ suite pass^3 = 0.86
   tool_code      -&gt; unit, regression k=3
 required suites: capability; contract; contract (re-approve snapshot); latency+cost; redteam; regression k=5; rubric; unit</pre></figure>
 <p>When asset classes ask for different things, the strictest requirement wins: this PR runs the regression suite at k=5, and the tool-contract snapshot must be re-approved. A docstring edit also changes <code>tool_code</code>, because that hash covers the whole tool file.</p>
-<figure class="code" data-lang="python"><figcaption><span>evals/manifest.py · the impact map</span><button type="button">Copy</button></figcaption><pre>
-# asset class -&gt; suites a change to it must pass before merge (PR) or release (nightly)
+<figure class="code" data-lang="python"><figcaption><span>evals/manifest.py · the impact map</span><button type="button">Copy</button></figcaption><pre># asset class -&gt; suites a change to it must pass before merge (PR) or release (nightly)
 IMPACT = {
     &quot;model&quot;:         [&quot;unit&quot;, &quot;contract&quot;, &quot;regression k=5&quot;, &quot;capability&quot;, &quot;rubric&quot;, &quot;redteam&quot;, &quot;latency+cost&quot;],
     &quot;prompt&quot;:        [&quot;regression k=3&quot;, &quot;rubric&quot;, &quot;redteam smoke&quot;],

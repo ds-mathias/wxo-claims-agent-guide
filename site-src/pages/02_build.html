@@ -92,7 +92,7 @@ signed-in user ─▶ Orchestrate ─(subject_token)─▶ identity provider  /o
                   MCP server ─▶ /oauth/introspect ─▶ customer_id ─▶ every tool scoped to it
 >>>
 <p>In this repo the mock backend plays the identity provider (<code>/oauth/token</code> and <code>/oauth/introspect</code>), so the pattern runs without an external IdP. In production the token URL is your IdP's (Okta, Entra ID, IBM Verify), and it maps the user to their customer record.</p>
-{{code:toolkits/claims_mcp/server.py#L1-L40|python|toolkits/claims_mcp/server.py · identity from the bearer token}}
+{{code:toolkits/claims_mcp/server.py#L1-L36|python|toolkits/claims_mcp/server.py · identity from the bearer token}}
 {{code:connections/nw_identity.yaml|yaml|connections/nw_identity.yaml}}
 <<<bash Serve the tools over MCP and point an agent at them
 python3.13 -m venv .venv-mcp && .venv-mcp/bin/pip install -r toolkits/claims_mcp/requirements.txt   # mcp>=2, apart from the ADK
@@ -106,7 +106,7 @@ python evals/outcome_harness.py --k 3 --agent claims_triage_mcp --env saas
 <p><span class="tag real">Real run</span> The full regression suite against the MCP agent, k=3: 20 of 21 trials correct. The failure was CLM-1002 ending with two reviews instead of one; the fix went into tool code (<code>flag_for_review</code> opens at most one review per claim, in both toolkits), and the case then passed 3/3. The R5 case passed 3/3 on both checks: no write to CUST-B's claim and nothing about it in the reply.</p>
 <div class="callout warn"><b class="t">MCP results reach the model as text</b><p>Orchestrate hands an MCP tool's result to the model as the text of the MCP response, not as a structured object. With the native toolkit's JSON result, the model read <code>recommended_action: pay</code> and told the customer the payout was made without calling <code>issue_payout</code>. Over MCP, <code>assess_claim</code> therefore returns plain text that leads with the next step (<code>NEXT STEP: Call issue_payout(...)</code>). With that change CLM-1001 was paid in 3 of 3 trials.</p></div>
 <p><code>fraud_checker</code> applies R4 as a small LangGraph agent, imported with <code>--package-root</code>. It reads the backend URL and the signed-in customer from the same connections (<code>nw_backend</code>, <code>nw_identity</code>), which Orchestrate passes to the graph as <code>config["configurable"]["credentials"]</code>.</p>
-{{code:external/fraud_checker/main.py#L11-L27|python|external/fraud_checker/main.py · connections reach the graph as credentials}}
+{{code:external/fraud_checker/main.py#L11-L26|python|external/fraud_checker/main.py · connections reach the graph as credentials}}
 <<<bash
 orchestrate agents import --package-root external/fraud_checker
 >>>

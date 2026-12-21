@@ -56,6 +56,9 @@ Run `make unit contract sim` before every commit; all three need only Python.
 - A new behaviour has a golden case in `evals/expected_outcomes.yaml` (capability suite
   first; it moves to regression after pass^5 on three nightlies).
 - README and the guide match the behaviour; rebuild `docs/index.html` if the guide changed.
+  If you moved code the guide quotes, `make unit` fails (`tests/unit/test_guide.py`): fix
+  the line range in `site-src/pages/`, re-read the text around it, then
+  `python site-src/build.py --accept`.
 
 ## Working on a feature
 

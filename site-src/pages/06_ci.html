@@ -23,7 +23,7 @@ meta: E10 · Makefile, agent-pr.yml, agent-nightly.yml, compare_baseline.py, sim
 
 <h2>Test the graders, too</h2>
 <p>A bug in the grader is a silent pass, which is worse than a failing agent. The unit tier includes tests for <code>outcome_checks.grade</code> and for the gate itself, run against hand-built state snapshots and CSVs:</p>
-{{code:tests/unit/test_eval_tooling.py#L1-L33|python|tests/unit/test_eval_tooling.py (excerpt)}}
+{{code:tests/unit/test_eval_tooling.py#L1-L32|python|tests/unit/test_eval_tooling.py (excerpt)}}
 {{code:tests/unit/test_rules.py|python|tests/unit/test_rules.py · the rules in code, no LLM|hidden}}
 
 <h2>Gate per case, not on the average</h2>
@@ -41,7 +41,7 @@ meta: E10 · Makefile, agent-pr.yml, agent-nightly.yml, compare_baseline.py, sim
 <tr><td><span class="status warn">CAPABILITY DROP</span></td><td>A capability case got worse</td><td>Never</td></tr>
 </table></div>
 <p>The suite floor still applies on top. A deleted test counts as a regression, so nobody can make the gate green by removing the case that caught them.</p>
-{{code:evals/compare_baseline.py#L35-L52|python|evals/compare_baseline.py · classify, the per-case rule}}
+{{code:evals/compare_baseline.py#L35-L50|python|evals/compare_baseline.py · classify, the per-case rule}}
 {{code:evals/compare_baseline.py|python|evals/compare_baseline.py|hidden}}
 <div class="callout tip"><b class="t">Why zero tolerance is affordable for money rules</b><p>Because the rules are enforced in tool code, the money-moving cases are close to deterministic when the agent is healthy. A single failure there is signal, not noise. For language-quality criteria, where a correct agent still varies, one flake is tolerated and flagged.</p></div>
 
