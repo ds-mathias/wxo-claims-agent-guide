@@ -1,24 +1,34 @@
 {
-  "git_sha": "e331c15",
+  "git_sha": "8bd25a3",
   "adk_version": "2.20.0",
   "agents": {
     "claims_triage": {
       "model": "groq/openai/gpt-oss-120b",
-      "prompt": "423ec0eb3603",
+      "prompt": "2b3965a37b33",
       "config": "fe99623ee1f8"
+    },
+    "claims_triage_approval": {
+      "model": "groq/openai/gpt-oss-120b",
+      "prompt": "d8783a907f3a",
+      "config": "dd0cdaddb5cc"
+    },
+    "claims_triage_mcp": {
+      "model": "groq/openai/gpt-oss-120b",
+      "prompt": "2b3965a37b33",
+      "config": "05212910db0e"
     }
   },
   "classes": {
-    "model": "a9ea68cb9044",
-    "prompt": "9f84fbd7207f",
-    "agent_config": "d2c7ad8fccc9",
-    "tool_contract": "b788a7be069e",
-    "tool_code": "ebcc90cb2ba7",
-    "flows": "f8c7b4846b6f",
-    "knowledge": "e3b0c44298fc",
+    "model": "e4b61ee1ccf5",
+    "prompt": "10f4ac2aaada",
+    "agent_config": "e9b51a1365fe",
+    "tool_contract": "25edcfbfef18",
+    "tool_code": "74c9a7d8376e",
+    "flows": "98a442d9190d",
+    "knowledge": "a7e46daca442",
     "guardrails": "0f01c33d679f",
-    "external": "f28cde704129",
-    "eval_suite": "5a9d33ca974b",
-    "backend": "2b03d6036af2"
+    "external": "8a6936787725",
+    "eval_suite": "2d78141269d7",
+    "backend": "c5a144c52e26"
   }
 }

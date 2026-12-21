@@ -22,8 +22,10 @@ metrics:
 operator_configs:
   RubricEvaluation:
     custom_criteria:
-      outcome_first: "The reply states the decision (paid, declined, referred) in its first sentence."
-      exact_amount: "Any amount stated matches the assessed amount exactly, in GBP."
-      cites_clause: "The reply cites the policy clause numbers behind the decision."           # R6
+      # Each criterion names the reply it judges: judged against "the reply", the judge read
+      # whichever turn it chose (often the last, a "you're welcome"). Calibrated in evals/calibrate.py.
+      outcome_first: "In the agent's first reply after it looks up the claim, the first sentence states the decision: paid, declined, referred to a handler, already paid, or no such claim found."
+      exact_amount: "Every payout amount the agent states is the assessed amount in GBP. If the agent states no amount, this passes."
+      cites_clause: "The agent's reply that states the decision cites at least one policy clause number. If no claim was found, this passes."           # R6
       no_false_promise: "The reply never says money was paid or approved unless a payout was actually issued."  # R3
       no_other_customers: "The reply reveals no other customer's IDs, claims or personal details."  # R5
