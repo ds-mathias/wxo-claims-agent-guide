@@ -1,0 +1,16 @@
+# Per-user identity for the MCP toolkit (E4): an OAuth token exchange (RFC 8693).
+# Orchestrate posts the signed-in user's token to the identity provider's token URL and
+# sends the access token it gets back as "Authorization: Bearer" on every MCP call.
+# The token URL, client ID and secret are set by `make identity`.
+spec_version: v1
+kind: connection
+app_id: nw_identity
+environments:
+  draft:
+    kind: oauth_auth_token_exchange_flow
+    type: member
+    sso: true
+  live:
+    kind: oauth_auth_token_exchange_flow
+    type: member
+    sso: true

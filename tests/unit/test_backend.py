@@ -15,3 +15,22 @@ def test_reset_restores_seed(backend):
     s = backend.get("/state").json()
     assert s["payouts"] == [] and s["reviews"] == []
     assert {c["claim_id"]: c["status"] for c in s["claims"]}["CLM-1003"] == "open"
+
+
+def _subject_token(sub: str) -> str:
+    import base64, json
+    body = base64.urlsafe_b64encode(json.dumps({"sub": sub}).encode()).decode().rstrip("=")
+    return f"header.{body}.signature"
+
+
+def test_token_exchange_resolves_to_signed_in_customer(backend):   # E4 identity
+    backend.post("/reset", json={"signed_in_as": "CUST-A"})
+    tok = backend.post("/oauth/token", data={"grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+                                             "subject_token": _subject_token("user-1")}).json()["access_token"]
+    info = backend.post("/oauth/introspect", data={"token": tok}).json()
+    assert info == {"active": True, "sub": "user-1", "customer_id": "CUST-A"}
+
+
+def test_unknown_token_is_inactive(backend):
+    backend.post("/reset", json={"signed_in_as": "CUST-A"})
+    assert backend.post("/oauth/introspect", data={"token": "made-up"}).json() == {"active": False}

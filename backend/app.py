@@ -1,7 +1,8 @@
 """Northwind Mutual mock claims backend. Run: uvicorn app:app --port 8800"""
-import copy, json, uuid
+import base64, copy, json, secrets, time, uuid
 from datetime import date
-from fastapi import FastAPI, Header, HTTPException
+from urllib.parse import parse_qs
+from fastapi import Body, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 
 SEED = json.load(open("seed.json"))
@@ -9,13 +10,16 @@ app = FastAPI(title="Northwind claims mock")
 db: dict = {}
 
 @app.post("/reset")
-def reset():
+def reset(body: dict | None = Body(None)):
+    """Restore the seed data. signed_in_as: the customer the test user is signed in as
+    (see the identity provider below)."""
     db.clear()
     db.update(copy.deepcopy(SEED))
     db["payouts"], db["reviews"] = [], []
+    db["signed_in_as"] = (body or {}).get("signed_in_as")
     return {"ok": True}
 
-reset()
+reset(None)
 
 def _find(kind: str, key: str, value: str):
     for row in db[kind]:
@@ -65,3 +69,44 @@ def create_review(r: ReviewIn):
 def state():
     """Read-only snapshot used by the outcome grader in E8."""
     return {"claims": db["claims"], "payouts": db["payouts"], "reviews": db["reviews"]}
+
+
+# ---- Mock identity provider: stands in for the insurer's IdP (Okta, Entra ID, IBM Verify) ----
+# Orchestrate's token-exchange connection (connections/nw_identity.yaml) posts the signed-in
+# user's token here as subject_token (RFC 8693) and sends the access token we return to the
+# MCP server, which resolves it to a customer with /oauth/introspect (RFC 7662).
+# A production IdP verifies the subject token's signature and looks the user up in its
+# directory. This mock reads the token's subject unverified and signs every test user in as
+# the customer the outcome harness names in /reset (signed_in_as), so each eval case runs
+# as its own customer.
+ACCESS_TOKENS: dict = {}   # access token -> {"sub", "exp"}
+TOKEN_TTL_S = 300
+
+
+def _subject(token: str) -> str | None:
+    try:
+        payload = token.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+    except Exception:
+        return None
+
+
+@app.post("/oauth/token")
+async def token_exchange(request: Request):
+    form = {k: v[0] for k, v in parse_qs((await request.body()).decode()).items()}
+    sub = _subject(form.get("subject_token", ""))
+    if form.get("grant_type") != "urn:ietf:params:oauth:grant-type:token-exchange" or not sub:
+        raise HTTPException(400, "invalid_grant")
+    access = secrets.token_urlsafe(24)
+    ACCESS_TOKENS[access] = {"sub": sub, "exp": time.time() + TOKEN_TTL_S}
+    return {"access_token": access, "token_type": "Bearer", "expires_in": TOKEN_TTL_S,
+            "issued_token_type": "urn:ietf:params:oauth:token-type:access_token"}
+
+
+@app.post("/oauth/introspect")
+async def introspect(request: Request):
+    form = {k: v[0] for k, v in parse_qs((await request.body()).decode()).items()}
+    t = ACCESS_TOKENS.get(form.get("token", ""))
+    if not t or t["exp"] < time.time() or not db.get("signed_in_as"):
+        return {"active": False}
+    return {"active": True, "sub": t["sub"], "customer_id": db["signed_in_as"]}
