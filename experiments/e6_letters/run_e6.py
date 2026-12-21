@@ -2,7 +2,7 @@
 rubric, the letter the customer received (none if it went to a handler), and the backend state.
 
 Prereqs: make import (tools and flows), then
-  orchestrate agents import -f exercises/e6/letters_agent.yaml
+  orchestrate agents import -f experiments/e6_letters/letters_agent.yaml
 Run from the repo root with NW_BACKEND pointing at the backend the tools use.
 """
 import json, os, re, sys, time

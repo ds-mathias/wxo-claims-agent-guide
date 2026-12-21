@@ -5,7 +5,7 @@ from ibm_watsonx_orchestrate.client.threads.threads_client import ThreadsClient
 from ibm_watsonx_orchestrate.client.utils import instantiate_client
 from ibm_watsonx_orchestrate.cli.commands.agents.agents_helper import get_agent_id_by_name
 rc, tc = instantiate_client(RunClient), instantiate_client(ThreadsClient)
-qs = json.load(open(sys.argv[1] if len(sys.argv) > 1 else "exercises/e3/questions.json"))
+qs = json.load(open(sys.argv[1] if len(sys.argv) > 1 else "experiments/e3_rag/questions.json"))
 for agent in ("e3_rag_plain", "e3_rag_refuse"):
     aid = get_agent_id_by_name(agent)
     for q in qs:

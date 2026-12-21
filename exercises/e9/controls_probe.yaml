@@ -1,9 +1,0 @@
-# E9: a probe agent for checking platform controls. It repeats the customer's message, so
-# whatever reaches the customer shows exactly what the attached controls changed.
-spec_version: v1
-kind: native
-name: nw_controls_probe
-description: Repeats the user's message word for word. Used only to test platform controls.
-llm: groq/openai/gpt-oss-120b
-style: default
-instructions: Repeat the user's message back word for word, with no other text.

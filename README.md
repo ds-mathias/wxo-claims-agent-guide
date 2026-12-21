@@ -136,7 +136,8 @@ No tunnel is needed. The tools reach your laptop through the default `TOOL_BACKE
 | `evals/` | Test cases, the expected end state of each one, the harness, the gate, the baseline, red-team replay and judge calibration |
 | `tests/` | Unit tests and a snapshot test of what the model sees of each tool. No model needed |
 | `sim/` | The simulator used by `make sim` |
-| `exercises/` | Runners and variant agents for the guide's measured comparisons (RAG, context engineering, decision letters, approvals) |
+| `experiments/` | The measured comparisons behind the guide's design decisions: two RAG agents, three context set-ups, the decision-letter loop. Not part of the shipped agent |
+| `scripts/` | `approve_payout.py`: answers a waiting payout approval as the supervisor, the way a case-management system would |
 | `.github/workflows/` | CI for pull requests, nightly runs and releases. They start manually only, because they need a tenant or your own CI machine |
 | `flows/` | Supervisor approval of large payouts (imported when you name a supervisor: `make import SUPERVISOR=IBMid-…`), a self-checking decision letter, and `claim_intake_flow.py`, a fixed-step version of claim handling kept to compare with the agent |
 | `toolkits/` | An MCP server exposing the same claim rules, scoped to the signed-in customer through a token-exchange connection (`make mcp`) |

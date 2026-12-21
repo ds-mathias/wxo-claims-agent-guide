@@ -1,4 +1,4 @@
-"""E9: answer a waiting payout approval as the supervisor.
+"""Answer a waiting payout approval as the supervisor (payout_approval_flow).
 
 The supervisor normally decides in the Orchestrate chat UI, where the approval form
 appears as a task assigned to them. A case-management system can answer the same task
@@ -8,7 +8,7 @@ payout_approval_flow runs waiting for input, and submits Approve or Reject for e
 Run it with the supervisor's own API key, from the MCP virtual environment
 (toolkits/claims_mcp/requirements.txt):
 
-    WO_INSTANCE=... WO_API_KEY=<supervisor's key> .venv-mcp/bin/python exercises/e9/supervisor.py approve
+    WO_INSTANCE=... WO_API_KEY=<supervisor's key> .venv-mcp/bin/python scripts/approve_payout.py approve
 """
 import asyncio, os, sys
 import httpx, requests
@@ -59,5 +59,5 @@ async def decide(approve: bool) -> None:
 
 if __name__ == "__main__":
     if sys.argv[1:] not in (["approve"], ["reject"]):
-        sys.exit("usage: supervisor.py approve|reject")
+        sys.exit("usage: approve_payout.py approve|reject")
     asyncio.run(decide(sys.argv[1] == "approve"))

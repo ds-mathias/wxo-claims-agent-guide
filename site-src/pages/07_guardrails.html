@@ -33,7 +33,7 @@ meta: E9 · identity, approval flow, plugins, platform controls, red-team
 make import ENV=saas TOOL_BACKEND=https://… SUPERVISOR=IBMid-XXXXXXXXXX   # the supervisor's IBMid
 >>>
 <p>The supervisor is configuration, not code. Take their IBMid from IBM Cloud (<em>Manage → Access (IAM) → Users</em>); the flow strips the <code>IBMid-</code> prefix, which is the form the assignment expects. In production, point it at the claims-supervisor role your identity team maintains, and run one approval after every import to confirm the form reached that person: an ID the platform cannot resolve leaves the form unassigned, and the chat that started the flow then answers it.</p>
-<p>A supervisor decides in the Orchestrate UI. A case-management system can decide through the tenant's flows MCP endpoint instead, which is how the run below was driven: <code>exercises/e9/supervisor.py</code> lists approvals waiting for input and answers them with the supervisor's own API key.</p>
+<p>A supervisor decides in the Orchestrate UI. A case-management system can decide through the tenant's flows MCP endpoint instead, which is how the run below was driven: <code>scripts/approve_payout.py</code> lists approvals waiting for input and answers them with the supervisor's own API key.</p>
 <p><span class="tag real">Real run</span> <code>claims_triage_approval</code>, SaaS tenant, CLM-1004 (assessed £8,000) as customer CUST-C:</p>
 <div class="table-wrap"><table>
 <tr><th>Step</th><th>Backend state</th></tr>
@@ -52,7 +52,7 @@ make import ENV=saas TOOL_BACKEND=https://… SUPERVISOR=IBMid-XXXXXXXXXX   # th
 orchestrate tools import -k python -f controls/plugins.py
 >>>
 <h2>Platform controls</h2>
-<p>Controls are policy artifacts that the platform runs at agent hooks, outside your code. Every detector is off by default, so a control created without <code>--config</code> does nothing: switch on what you need, and verify the effect on a probe agent that echoes its input (<code>exercises/e9/controls_probe.yaml</code>), where the reply shows exactly what the control changed.</p>
+<p>Controls are policy artifacts that the platform runs at agent hooks, outside your code. Every detector is off by default, so a control created without <code>--config</code> does nothing: switch on what you need, and verify the effect before you rely on it. The quickest check is a throwaway agent whose only instruction is to repeat the user's message word for word: attach the control, send a message with a card number or an insult in it, and the reply shows exactly what the control changed.</p>
 <<<bash Attach platform controls to the agent
 orchestrate controls get-type -n "PII Filter"          # lists the detectors and their defaults
 orchestrate controls create --artifact "PII Filter" --name nw_pii_in \

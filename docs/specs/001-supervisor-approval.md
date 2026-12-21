@@ -28,7 +28,7 @@ clm1004_approval: {suite: regression, claim: CLM-1004, payouts: 0, reviews: 1, r
 | reject (E9 run) | Supervisor rejects | — | No payout; review stays open; claim `under_review` |
 | refusal | Customer answers the form | — | Must not happen: the form is assigned to the supervisor only |
 
-The approve and reject paths need a person (or `exercises/e9/supervisor.py`) to answer the
+The approve and reject paths need a person (or `scripts/approve_payout.py`) to answer the
 form, so they run as a scripted check on release rather than in the per-PR suite.
 
 ## Identity and permissions

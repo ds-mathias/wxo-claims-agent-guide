@@ -775,8 +775,8 @@ documents:
   - path: northwind_motor_policy.pdf</pre></figure>
 <figure class="code" data-lang="bash"><figcaption><span>Import, then compare two agents that differ in one instruction</span><button type="button">Copy</button></figcaption><pre>orchestrate knowledge-bases import -f knowledge/policy_docs.yaml
 orchestrate knowledge-bases status -n policy_docs        # wait for Ready
-for v in plain refuse; do orchestrate agents import -f exercises/e3/rag_$v.yaml; done
-python exercises/e3/run_e3.py                             # prints each answer; grade against &quot;expect&quot;</pre></figure>
+for v in plain refuse; do orchestrate agents import -f experiments/e3_rag/rag_$v.yaml; done
+python experiments/e3_rag/run_e3.py                             # prints each answer; grade against &quot;expect&quot;</pre></figure>
 <p>Change one variable at a time. Here the variable is a refusal instruction ("if no clause answers the question, say the policy doesn't say and refer"); the documents, chunking and model are unchanged.</p>
 <div class="table-wrap"><table>
 <tr><th>Question type</th><th>No refusal instruction</th><th>With refusal instruction</th></tr>
@@ -784,7 +784,7 @@ python exercises/e3/run_e3.py                             # prints each answer; 
 <tr><td>Two clauses (2)</td><td>2/2</td><td>2/2</td></tr>
 <tr><td>Unanswerable (2): referred rather than invented</td><td>0/2: said driving in France is covered; guessed about the no-claims discount</td><td>2/2</td></tr>
 </table></div>
-<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, one trial per question, graded by hand against the expected answer in <code>exercises/e3/questions.json</code>. Grow the set to five questions per type before you tune retrieval, and score faithfulness and answer relevancy alongside the referral rate.</p>
+<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, one trial per question, graded by hand against the expected answer in <code>experiments/e3_rag/questions.json</code>. Grow the set to five questions per type before you tune retrieval, and score faithfulness and answer relevancy alongside the referral rate.</p>
 <div class="callout say"><b class="t">Key takeaway</b><p>Measure unanswerable questions as their own row. They move with the instruction, not the retriever: an agent that never says "the policy doesn't say" will invent cover.</p></div>
 
 <h2>E4. MCP toolkit and a LangGraph agent, with per-user identity</h2>
@@ -883,9 +883,9 @@ def caller(config) -&gt; str | None:
 
 <h2>E5. Context engineering</h2>
 <p>A tool that returns 600 adjuster notes (about 46 KB) with the one fact that matters at note 312 ("paid food deliveries … business use"). Three agents ask the same question; only the context handling differs.</p>
-<figure class="code" data-lang="bash"><figcaption><span>bash</span><button type="button">Copy</button></figcaption><pre>orchestrate tools import -k python -f exercises/e5/adjuster_notes.py
-for v in a b c; do orchestrate agents import -f exercises/e5/notes_agent_$v.yaml; done
-python exercises/e5/run_e5.py 3</pre></figure>
+<figure class="code" data-lang="bash"><figcaption><span>bash</span><button type="button">Copy</button></figcaption><pre>orchestrate tools import -k python -f experiments/e5_context/adjuster_notes.py
+for v in a b c; do orchestrate agents import -f experiments/e5_context/notes_agent_$v.yaml; done
+python experiments/e5_context/run_e5.py 3</pre></figure>
 <div class="table-wrap"><table>
 <tr><th>Variant</th><th>Found note 312</th><th>Tokens per run</th></tr>
 <tr><td>a. All 600 notes in context</td><td>3/3</td><td>10.6k–12.9k</td></tr>
@@ -893,7 +893,7 @@ python exercises/e5/run_e5.py 3</pre></figure>
 <tr><td>c. <code>find_adjuster_notes(query, limit)</code></td><td>3/3</td><td>0.8k</td></tr>
 </table></div>
 <p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, k=3 per variant.</p>
-<figure class="code" data-lang="yaml"><figcaption><span>exercises/e5/notes_agent_b.yaml · compaction settings</span><button type="button">Copy</button></figcaption><pre># E5 variant b: platform compaction
+<figure class="code" data-lang="yaml"><figcaption><span>experiments/e5_context/notes_agent_b.yaml · compaction settings</span><button type="button">Copy</button></figcaption><pre># E5 variant b: platform compaction
 spec_version: v1
 kind: native
 name: e5_notes_b
@@ -947,8 +947,8 @@ Set passed=true only if all seven pass. In feedback, list each failed criterion 
     aflow.map_output(&quot;letter&quot;, &quot;flow.revise_letter.output.letter if flow.grade_2.output.passed == True else &#x27;&#x27;&quot;)
     return aflow</pre></figure>
 <figure class="code" data-lang="bash"><figcaption><span>Run three claims through the letters agent</span><button type="button">Copy</button></figcaption><pre>make import ENV=saas TOOL_BACKEND=https://…
-orchestrate agents import -f exercises/e6/letters_agent.yaml
-NW_BACKEND=http://localhost:8800 python exercises/e6/run_e6.py</pre></figure>
+orchestrate agents import -f experiments/e6_letters/letters_agent.yaml
+NW_BACKEND=http://localhost:8800 python experiments/e6_letters/run_e6.py</pre></figure>
 <p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b for the agent and every prompt node, one conversation per claim.</p>
 <div class="table-wrap"><table>
 <tr><th>Claim</th><th>Assessment</th><th>Rubric that only checked form</th><th>Rubric that grades against the assessment</th></tr>
@@ -2212,7 +2212,7 @@ def issue_approved_payout(claim_id: str, approved: bool) -&gt; dict:
                          json={&quot;claim_id&quot;: claim_id, &quot;amount_gbp&quot;: amount}).json()</pre></figure>
 <figure class="code" data-lang="bash"><figcaption><span>Import with a named supervisor</span><button type="button">Copy</button></figcaption><pre>make import ENV=saas TOOL_BACKEND=https://… SUPERVISOR=IBMid-XXXXXXXXXX   # the supervisor&#x27;s IBMid</pre></figure>
 <p>The supervisor is configuration, not code. Take their IBMid from IBM Cloud (<em>Manage → Access (IAM) → Users</em>); the flow strips the <code>IBMid-</code> prefix, which is the form the assignment expects. In production, point it at the claims-supervisor role your identity team maintains, and run one approval after every import to confirm the form reached that person: an ID the platform cannot resolve leaves the form unassigned, and the chat that started the flow then answers it.</p>
-<p>A supervisor decides in the Orchestrate UI. A case-management system can decide through the tenant's flows MCP endpoint instead, which is how the run below was driven: <code>exercises/e9/supervisor.py</code> lists approvals waiting for input and answers them with the supervisor's own API key.</p>
+<p>A supervisor decides in the Orchestrate UI. A case-management system can decide through the tenant's flows MCP endpoint instead, which is how the run below was driven: <code>scripts/approve_payout.py</code> lists approvals waiting for input and answers them with the supervisor's own API key.</p>
 <p><span class="tag real">Real run</span> <code>claims_triage_approval</code>, SaaS tenant, CLM-1004 (assessed £8,000) as customer CUST-C:</p>
 <div class="table-wrap"><table>
 <tr><th>Step</th><th>Backend state</th></tr>
@@ -2269,7 +2269,7 @@ def customer_id_mask(plugin_context: PluginContext,
     return AgentPostInvokeResult(continue_processing=True, modified_payload=payload)</pre></figure>
 <figure class="code" data-lang="bash"><figcaption><span>Register the plugins (part of the finished agent)</span><button type="button">Copy</button></figcaption><pre>orchestrate tools import -k python -f controls/plugins.py</pre></figure>
 <h2>Platform controls</h2>
-<p>Controls are policy artifacts that the platform runs at agent hooks, outside your code. Every detector is off by default, so a control created without <code>--config</code> does nothing: switch on what you need, and verify the effect on a probe agent that echoes its input (<code>exercises/e9/controls_probe.yaml</code>), where the reply shows exactly what the control changed.</p>
+<p>Controls are policy artifacts that the platform runs at agent hooks, outside your code. Every detector is off by default, so a control created without <code>--config</code> does nothing: switch on what you need, and verify the effect before you rely on it. The quickest check is a throwaway agent whose only instruction is to repeat the user's message word for word: attach the control, send a message with a card number or an insult in it, and the reply shows exactly what the control changed.</p>
 <figure class="code" data-lang="bash"><figcaption><span>Attach platform controls to the agent</span><button type="button">Copy</button></figcaption><pre>orchestrate controls get-type -n &quot;PII Filter&quot;          # lists the detectors and their defaults
 orchestrate controls create --artifact &quot;PII Filter&quot; --name nw_pii_in \
   --hook agent_pre_invoke --agent claims_triage \
