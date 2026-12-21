@@ -104,6 +104,8 @@ make sim BUG=no_identity    # tools ignore the signed-in customer (R5)
 </table></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>Evals are the deployment gate, not a dashboard. A prompt change is a code change and goes through the same pipeline, and the gate compares every case with main, so an average can't hide a broken money rule.</p></div>
 
+<div class="callout done"><b class="t">In your project</b><p>Keep the three workflows, the Makefile targets and <code>compare_baseline.py</code>. Set <code>MONEY_RULES</code> in <code>compare_baseline.py</code> to your own rule IDs, record your first baseline from a green k=3 run, and run <code>make sim</code> with a deliberate bug to watch your gate fail before you trust it to pass.</p></div>
+
 <h2>Knowledge check</h2>
 <div class="quiz"><script type="application/json">[
 {"q":"Suite pass^3 is 0.86, above the 0.83 floor. One failure was a double payment on CLM-1001. Merge?","o":["Yes, it meets the floor","Yes, but rerun first","No: CLM-1001 protects a money rule, so one failure is a regression","No, because the floor should be 1.0"],"a":2,"why":"Average gates hide concentrated failures. Per-case rules with zero tolerance on money rules block it."},

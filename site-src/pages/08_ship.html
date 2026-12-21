@@ -74,6 +74,8 @@ make rollback TAG=v1.4.0 ENV=saas TOOL_BACKEND=https://<your backend>   # v1.4.0
 </table></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>Make every release a tag with its manifest and eval results attached and a named human's approval. Rolling back is then one command, which re-runs the gate before redeploying.</p></div>
 
+<div class="callout done"><b class="t">In your project</b><p>Keep <code>make deploy</code>, <code>make rollback</code> and the release workflow. Decide who the named approver is before the first release, practise a rollback while nothing is on fire, and set up the route by which a production failure becomes a new regression case.</p></div>
+
 <h2>Knowledge check</h2>
 <div class="quiz"><script type="application/json">[
 {"q":"Why re-run the gate on the tenant's draft when it already passed on Developer Edition?","o":["It is required by GitHub","The tenant's models, connections and controls can differ from local","Draft is faster","To create the baseline"],"a":1,"why":"Same code, different environment. The release gate must run where users will be."},

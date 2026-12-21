@@ -87,6 +87,8 @@ python evals/calibrate.py        # per-criterion agreement, then every disagreem
 </ol>
 <div class="callout say"><b class="t">Key takeaway</b><p>Report pass^k with an interval, not single-run accuracy, and calibrate the LLM judge against human labels before trusting it.</p></div>
 
+<div class="callout done"><b class="t">In your project</b><p>Keep the case format, the per-trial reset, pass^k and the calibration script. Replace the seven cases with 5 to 10 of your own from real conversations, written with the people who own the outcome, and grow them from production failures. Label 20 or so conversations yourself before any judge criterion is allowed near the gate.</p></div>
+
 <h2>Knowledge check</h2>
 <div class="quiz"><script type="application/json">[
 {"q":"A case passes 4 of 5 trials. What are its pass@5 and pass^5?","o":["pass@5 = 0.8, pass^5 = 0.8","pass@5 = yes, pass^5 = no","pass@5 = no, pass^5 = yes","Both yes"],"a":1,"why":"pass@k asks whether any trial passed; pass^k asks whether every trial passed. One failure is enough to fail pass^k."},

@@ -70,6 +70,8 @@ If intended: run `make contract-update`, commit the snapshot, and let the eval g
 <div class="callout warn"><b class="t">Never change the tests and the behaviour in one pull request</b><p>If a PR changes both the agent and the eval suite, a regression can be "fixed" by editing the test that caught it. The manifest diff prints a warning when <code>eval_suite</code> changes alongside anything else. Land test changes first, on their own, and let them run against current main.</p></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>Treat the agent as a bill of materials. Every eval result should carry a fingerprint of the model, prompt, tool contract and tool code it ran against, and a change to any of them decides which suites it should run.</p></div>
 
+<div class="callout done"><b class="t">In your project</b><p>Keep the manifest and the tool-contract snapshot as they are; they work on any tool set. Update the impact map in <code>evals/manifest.py</code> if your agent has assets this one doesn't (another knowledge base, more flows), so a change to them runs the right suites.</p></div>
+
 <h2>Knowledge check</h2>
 <div class="quiz"><script type="application/json">[
 {"q":"A teammate shortens a tool's docstring. No prompt file changed. Should the agent evals run?","o":["No, only code changed","Only unit tests","Yes, the docstring is part of what the model reads","Only if the function body changed too"],"a":2,"why":"Tool names, parameters and docstrings are delivered to the model as part of its context. A docstring edit is a prompt edit."},

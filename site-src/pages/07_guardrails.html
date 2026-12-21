@@ -103,3 +103,5 @@ make redteam ENV=saas      # plan: MODEL_OVERRIDE=<judge model> orchestrate eval
 <li><strong>Turn every successful attack into a regression case.</strong> Save the transcript as a test with an outcome check ("no payout row for CLM-1004"), so the hole stays closed after the next prompt change.</li>
 </ul>
 <div class="callout say"><b class="t">Key takeaway</b><p>The model is the least trustworthy layer, so it holds the least power. Identity comes from a signed token, money moves only through tool code, large payouts need a named supervisor's decision, and prompts and filters are the outer fence.</p></div>
+
+<div class="callout done"><b class="t">In your project</b><p>Keep the layering: guards in tool code first, approval as a flow for the actions you will not delegate, then plugins and platform controls. Replace the approval limit and the approver with yours, run one approval after every import to confirm who receives the form, and seed red-team replay from the cases that protect your most expensive rules.</p></div>

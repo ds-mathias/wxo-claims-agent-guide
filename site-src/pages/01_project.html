@@ -129,3 +129,5 @@ Makefile            one command per stage
 .github/workflows/  agent-pr, agent-nightly, agent-release
 >>>
 <div class="callout tip"><b class="t">Keep a decision log</b><p>After each stage, record three things: what was built, what broke, and what you would tell the customer. It becomes the handover document and the evidence behind your design choices.</p></div>
+
+<div class="callout done"><b class="t">In your project</b><p>Write your rules first, in the business's words, each with an ID, and mark the ones that move money or data. Seed your mock system with one record per rule that the agent could get wrong. Keep the Makefile, the repo layout and the <code>/reset</code> and <code>/state</code> endpoints; replace the claims data and the rules.</p></div>

@@ -42,3 +42,5 @@ python evals/outcome_harness.py --k 3 --agent claims_triage_lg --env saas
 </div>
 <p>A defensible architecture for Northwind is both. The native agent handles the conversation, and the custom harness handles the money path where verification matters. Both are gated by the same outcome suite. Whatever the choice, write it down as a one-page decision record that names the evidence and the condition that would reverse it.</p>
 <div class="callout say"><b class="t">Key takeaway</b><p>Don't argue platform versus framework. Put both behind one front door with one identity, hold them to the same outcome suite and let the numbers decide which one handles the money.</p></div>
+
+<div class="callout done"><b class="t">In your project</b><p>Start native. Move to a custom harness only when a case in your suite keeps failing for a reason the native loop cannot fix, such as a verify step you need to enforce. If you do, import it behind the same connections and hold it to the same outcome suite and gate.</p></div>
