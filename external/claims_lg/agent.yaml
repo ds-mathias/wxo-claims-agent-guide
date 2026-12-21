@@ -6,13 +6,11 @@ name: claims_triage_lg
 title: Claims triage (LangGraph harness)
 description: Handles motor insurance claims with a plan, act and verify harness. Use for any question about a claim ID.
 framework: langgraph
-context_access_enabled: true
-context_variables:
-  - customer_id
 deployment:
   code_bundle:
     entrypoint: main:create_graph
 connections:
   global_requirements:
     required_app_ids:
-      - nw_backend
+      - nw_backend      # url of the claims backend
+      - nw_identity     # the signed-in customer, as a token-exchange access token (see caller() in main.py)

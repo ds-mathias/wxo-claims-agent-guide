@@ -1,8 +1,9 @@
 """Northwind rules R1-R4 as plain Python (no ADK), shared by the MCP server (E4) and LangGraph agent (E11)."""
+import os
 from datetime import date
 import requests
 
-BACKEND = "http://localhost:8800"
+BACKEND = os.environ.get("NW_BACKEND", "http://localhost:8800")
 APPROVAL_LIMIT_GBP = 5000
 LATE_REPORT_DAYS = 30
 

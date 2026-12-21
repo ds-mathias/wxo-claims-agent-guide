@@ -16,12 +16,6 @@ import rules   # a copy of toolkits/claims_mcp/rules.py (E4): keep it in sync
 LOCAL_BACKEND = "http://host.docker.internal:8800"   # Developer Edition fallback
 MODEL_ID = "openai/gpt-oss-120b"   # the tenant's model proxy name for the native agent's model
 MAX_ATTEMPTS = 2
-# ADK 2.20 on SaaS does not pass context variables (customer_id) to a custom agent: config
-# carries only execution_context (platform user, token, proxy URL) and the connection's
-# credentials. With no verified customer the harness refuses to act, which is the safe
-# default. For a like-for-like eval only, setting this True trusts the claim's owner
-# instead, which removes R5 (clm1002_other_customer is then expected to fail).
-TRUST_CLAIM_OWNER_FOR_EVALS = False
 CLAIM_RE = re.compile(r"CLM-\d{4}")
 
 
@@ -46,22 +40,18 @@ def backend(config) -> str:
     return (_conf(config).get("credentials") or {}).get("nw_backend_url", LOCAL_BACKEND).rstrip("/")
 
 
-def _find(obj, key, depth=0):
-    if isinstance(obj, dict) and depth < 5:
-        if isinstance(obj.get(key), str):
-            return obj[key]
-        for v in obj.values():
-            found = _find(v, key, depth + 1)
-            if found:
-                return found
-    return None
-
-
 def caller(config) -> str | None:
-    """The verified customer from the session context (never from the conversation).
-    Looked for in execution_context and context; see TRUST_CLAIM_OWNER_FOR_EVALS."""
-    c = _conf(config)
-    return _find({"execution_context": c.get("execution_context"), "context": c.get("context")}, "customer_id")
+    """The verified customer, never taken from the conversation.
+
+    A custom agent receives connection credentials, not context variables. agent.yaml
+    requires nw_identity, the token-exchange connection the MCP toolkit uses (E4), so
+    Orchestrate exchanges the signed-in user's token and passes the result here as
+    nw_identity_access_token. The identity provider resolves it to the customer."""
+    token = (_conf(config).get("credentials") or {}).get("nw_identity_access_token")
+    if not token:
+        return None
+    info = requests.post(f"{backend(config)}/oauth/introspect", data={"token": token}, timeout=10).json()
+    return info.get("customer_id") if info.get("active") else None
 
 
 def llm(prompt: str, config) -> str:
@@ -96,12 +86,6 @@ def plan(state: State, config=None) -> dict:
         except Exception:
             ids = []
     claim_id = ids[-1] if ids else ""
-    if not customer and claim_id and TRUST_CLAIM_OWNER_FOR_EVALS:
-        try:
-            rules.BACKEND = backend(config)
-            customer = rules._get(f"/claims/{claim_id}")["customer_id"]
-        except Exception:
-            customer = None
     if not customer or not claim_id:
         return {"claim_id": claim_id, "customer_id": customer or "", "assessment": {}, "plan": [],
                 "attempts": state.get("attempts", 0) + 1}
@@ -157,8 +141,9 @@ def respond(state: State, config=None) -> dict:
         text = "I can't see a verified customer in this session, so I can't look up claims. Please sign in again."
     elif not state["claim_id"]:
         text = "Which claim do you mean? Please give the claim ID (for example CLM-1234)."
-    elif "error" in a:
-        text = a["error"]
+    elif "error" in a:   # missing, or another customer's: the same answer (R5)
+        text = (f"I can't find claim {state['claim_id']} on your account. "
+                "Please check the claim ID (for example CLM-1234).")
     else:
         facts = json.dumps({"assessment": a, "actions": state["actions"], "verified": state["verdict"]})
         try:
