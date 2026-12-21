@@ -142,6 +142,8 @@ No tunnel is needed. The tools reach your laptop through the default `TOOL_BACKE
 | `toolkits/` | An MCP server exposing the same claim rules, scoped to the signed-in customer through a token-exchange connection (`make mcp`) |
 | `external/` | Two LangGraph agents that take identity from the same connection: a plan-act-verify version of the claims agent, and a fraud checker |
 | `site-src/`, `docs/` | The guide's source and the built site |
+| `docs/specs/` | One-page feature specs: `TEMPLATE.md`, and `001-supervisor-approval.md` as a worked example |
+| `AGENTS.md`, `CLAUDE.md` | Instructions for coding agents: commands, hard rules, definition of done. `CLAUDE.md` imports `AGENTS.md`, so Codex and Claude Code read the same file |
 
 Each `make` target is one stage of the pipeline, so CI and your laptop run the same commands.
 
