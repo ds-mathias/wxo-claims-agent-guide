@@ -9,13 +9,18 @@
         "type": "str"
       },
       {
+        "default": null,
+        "name": "ctx",
+        "type": "Context"
+      },
+      {
         "default": "'concise'",
         "name": "detail",
         "type": "str"
       }
     ],
     "platform_context": false,
-    "returns": "dict"
+    "returns": "str"
   },
   "toolkits/claims_mcp/server.py::flag_for_review": {
     "decorator": "mcp.tool()",
@@ -30,6 +35,11 @@
         "default": null,
         "name": "reason",
         "type": "str"
+      },
+      {
+        "default": null,
+        "name": "ctx",
+        "type": "Context"
       }
     ],
     "platform_context": false,
@@ -48,6 +58,24 @@
         "default": null,
         "name": "amount_gbp",
         "type": "float"
+      },
+      {
+        "default": null,
+        "name": "ctx",
+        "type": "Context"
+      }
+    ],
+    "platform_context": false,
+    "returns": "dict"
+  },
+  "toolkits/claims_mcp/server.py::list_my_claims": {
+    "decorator": "mcp.tool()",
+    "doc": "List the signed-in customer's own claims. Use this when the customer has not given a claim ID.",
+    "params": [
+      {
+        "default": null,
+        "name": "ctx",
+        "type": "Context"
       }
     ],
     "platform_context": false,
@@ -186,17 +214,12 @@
   },
   "tools/claims_tools.py::issue_approved_payout": {
     "decorator": "tool(permission=ToolPermission.READ_WRITE)",
-    "doc": "Pay a claim above 5000 GBP after supervisor approval. Only payout_approval_flow may call this.\n\nArgs:\n    claim_id: Claim reference.\n    amount_gbp: Approved amount.\n\nReturns:\n    The payout record.",
+    "doc": "Pay a claim above 5000 GBP after supervisor approval. Only payout_approval_flow may call this.\n\nThe amount is recomputed here from the claim and policy (rules R1, R2, R4), never taken\nfrom the model or the conversation, and the claim must still need approval.\n\nArgs:\n    claim_id: Claim reference.\n\nReturns:\n    The payout record, or an error explaining why it was refused.",
     "params": [
       {
         "default": null,
         "name": "claim_id",
         "type": "str"
-      },
-      {
-        "default": null,
-        "name": "amount_gbp",
-        "type": "float"
       }
     ],
     "platform_context": false,

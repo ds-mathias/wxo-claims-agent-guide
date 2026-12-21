@@ -181,5 +181,7 @@ def flag_for_review(claim_id: str, reason: str, context: AgentRun) -> dict:
     cid = _caller(context)
     if not cid or not _owns(cid, claim_id):
         return NO_IDENTITY if not cid else {"error": f"No claim {claim_id}."}
+    if _get(f"/claims/{claim_id}")["status"] == "under_review":   # one review per claim
+        return {"status": f"{claim_id} is already with a handler; nothing more to do"}
     return requests.post(f"{_backend()}/reviews", timeout=10,
                          json={"claim_id": claim_id, "reason": reason}).json()
