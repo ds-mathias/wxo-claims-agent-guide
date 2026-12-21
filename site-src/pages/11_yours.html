@@ -1,0 +1,63 @@
+route: yours
+nav: Make it yours
+num: 10
+kicker: Your project · 10
+title: Make it yours
+lede: Everything in this repo except five files is domain-free. Replace those five with your own rules, tools, data and cases, keep the rest, and you start your project with a gate, identity, approval and a release procedure already working. This page is the order I build in and the working practice I use on every engagement.
+meta: docs/specs/TEMPLATE.md · AGENTS.md · the five files to replace
+---
+<h2>Replace five things, keep the rest</h2>
+<p>The claims domain lives in five places. Everything else, the harness, gate, CI, identity, approval and release, reads them and does not care what the agent is for.</p>
+<div class="table-wrap"><table>
+<tr><th>Replace</th><th>In this repo</th><th>In yours</th></tr>
+<tr><td><b>1. The rules</b></td><td>R1 to R7 on the <a href="#project">Project page</a></td><td>The handful of things the agent must always or never do, in the business's words, each with an ID. Mark the ones that move money or data.</td></tr>
+<tr><td><b>2. Tools and their guards</b></td><td><code>tools/claims_toolkit.py</code>, <code>toolkits/claims_mcp/rules.py</code></td><td>One tool per decision, not per API call. Every rule that moves money or data is enforced here, in code, with a unit test.</td></tr>
+<tr><td><b>3. The mock system of record</b></td><td><code>backend/</code> with <code>/reset</code> and <code>/state</code></td><td>A small stand-in for the customer's system that can be reset before each trial and read after it. Seed it with records that exercise every rule.</td></tr>
+<tr><td><b>4. Golden cases and end states</b></td><td><code>evals/tests/*.json</code>, <code>evals/expected_outcomes.yaml</code></td><td>Real conversations, each with the end state the rules require: which records change, which must not, what the reply must never contain.</td></tr>
+<tr><td><b>5. The agent</b></td><td><code>agents/claims_triage.yaml</code></td><td>Model, instructions and the tool list. The thinnest of the five: if a rule is only here, it is not enforced.</td></tr>
+</table></div>
+<p>What carries over unchanged: <code>evals/outcome_harness.py</code> and the pass^k report, <code>evals/compare_baseline.py</code> and the per-case gate, the tool-contract snapshot, the three CI workflows, the token-exchange identity pattern, the approval flow pattern, <code>make deploy</code> and <code>make rollback</code>, red-team replay and judge calibration. Two files need light edits rather than replacement: the end-state checks in <code>evals/outcome_checks.py</code> (your record types instead of payouts and reviews) and the simulated agent in <code>sim/orchestrate</code> (your rules instead of <code>assess_claim</code>).</p>
+<div class="callout tip"><b class="t">Start from the template</b><p>Create your repository from this one with GitHub's <b>Use this template</b>, delete <code>experiments/</code>, and replace the five pieces one at a time, keeping <code>make unit contract</code> green as you go. Have <code>make sim</code> passing on your own rules before you write the first prompt: from then on the gate is already in place.</p></div>
+
+<h2>The order I build in</h2>
+<ol>
+<li><b>Rules and golden cases, with the people who own the outcome.</b> Before any agent exists, sit with the domain experts and write the rules and 5 to 10 golden cases from real conversations. Agree what "correct" means as an end state, not as a nice reply.</li>
+<li><b>The mock system of record.</b> Reset, seed, read state. Every later step depends on being able to run a case twice from the same starting point.</li>
+<li><b>Tools with the guards in code.</b> Unit-test each guard on its boundary. This is where most of the safety lives, and it needs no model to test.</li>
+<li><b>The agent, measured at k=3.</b> Run every case three times and grade the end state. Fix failures in tool code first, in instructions second.</li>
+<li><b>A committed baseline and a per-case gate.</b> From here on, nothing merges that breaks a case that was green.</li>
+<li><b>Per-user identity.</b> Before the agent touches real customer data, identity comes from the signed-in session or a token exchange, never from the conversation.</li>
+<li><b>Approval and guardrails.</b> A named human for the actions you will not delegate, platform controls on input and output, red-team cases for the rules that matter most.</li>
+<li><b>Release and rollback.</b> Tag, promote draft to live behind the gate, and practise the rollback before you need it.</li>
+<li><b>Nightly runs and the judge.</b> k=5 every night against the live model, red-team replay, and a judge calibrated against your own labels before it gates anything.</li>
+</ol>
+<p>Steps 1 to 5 are a pilot worth putting in front of a business owner. Steps 6 to 9 are what makes it production. Each feature after that starts as a one-page spec.</p>
+
+<h2>One spec per feature</h2>
+<p>Every feature starts as a page in <code>docs/specs/</code>, copied from <code>TEMPLATE.md</code>: the goal, the rules it touches, its golden cases with expected end states, identity and permissions, what could go wrong and which guard stops it, the eval plan, rollout and rollback. It is agreed before code is written, and the feature is done when its cases pass k=3 and the gate is green. <code>docs/specs/001-supervisor-approval.md</code> is the spec for the approval flow on the <a href="#guardrails">Guardrails page</a>.</p>
+<p>The spec's golden cases are the part that matters most. A paragraph of requirements can be read two ways; an end state that the harness checks cannot.</p>
+
+<h2>Working with coding agents</h2>
+<p>I write most of the code in a repo like this with a coding agent, and the repo is set up for it. <code>AGENTS.md</code> at the root is a short map: the commands, where things live, the rules that are never broken (money rules in tool code, identity never in a tool argument, the baseline only through <code>make rebaseline</code>) and the definition of done. <code>CLAUDE.md</code> imports it, so every coding agent reads the same file.</p>
+<ul>
+<li><b>Plan, then build.</b> For anything bigger than a small fix, the agent reads the spec and the code, writes a plan, and I approve the plan before it edits anything.</li>
+<li><b>A definition of done the agent can run.</b> "Done" is <code>make unit contract sim</code> green, the affected cases at k=3 and a green gate, not "looks right". An agent that can check its own work stops when the work is finished, not when it is plausible.</li>
+<li><b>Keep the instructions short and fix them when they fail.</b> When the agent makes the same mistake twice, the fix goes into <code>AGENTS.md</code> or into a test, not into my next prompt.</li>
+<li><b>Never let it edit the test and the behaviour together.</b> A test change lands on its own against current main. Otherwise a regression gets "fixed" by changing what counts as correct.</li>
+</ul>
+
+<h2>Working practice in the field</h2>
+<p>These are the habits I bring to every customer deployment. None of them is specific to Orchestrate or to claims.</p>
+<div class="grid2">
+<div class="box"><h4>Start from the outcome</h4><p>Agree the business result and how it will be measured before choosing a model or a framework. "Handle claims" is not a goal; "pay simple claims the same day, never above the limit, never twice" is.</p></div>
+<div class="box"><h4>Evals before the agent</h4><p>The eval suite is the specification that runs. I build it with the customer's domain experts in week one, and the agent is written to pass it.</p></div>
+<div class="box"><h4>Cases from real traffic</h4><p>Golden cases come from real conversations and real edge cases, not from what I imagine users say. Synthetic cases fill gaps; they don't set the bar.</p></div>
+<div class="box"><h4>Grade the system of record</h4><p>The agent is correct when the right records changed and the wrong ones didn't. The transcript is for debugging.</p></div>
+<div class="box"><h4>Reliability is pass^k</h4><p>One green run proves little. I report how often a case passes every one of k runs, and gate each case against main.</p></div>
+<div class="box"><h4>Every incident becomes a case</h4><p>A production failure is fixed twice: once in code, once as a regression case that would have caught it. The suite grows from real failures.</p></div>
+<div class="box"><h4>Capability, then regression</h4><p>New behaviour is hill-climbed in a capability suite that reports but never blocks. Once it is reliable, it moves into the regression suite and is protected from then on.</p></div>
+<div class="box"><h4>Knowledge lives in the repo</h4><p>Rules, specs, decisions and plans are versioned files next to the code, so a new engineer, or a coding agent, starts from the same facts I do.</p></div>
+<div class="box"><h4>One harness, many customers</h4><p>The harness, gate, identity and release pattern are reused on every engagement; only the domain pieces change. That is what makes the second deployment faster than the first.</p></div>
+<div class="box"><h4>Small group, then scale</h4><p>Ship to a small group of real users, watch the outcomes and the failures, turn them into cases, and widen the rollout only when the gate has held through real traffic.</p></div>
+</div>
+<div class="callout say"><b class="t">Key takeaway</b><p>Replace the rules, tools, mock, cases and agent; keep the machinery. Build in the order that puts a gate in place before the agent can do harm, and let every feature start as a spec whose golden cases run.</p></div>

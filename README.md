@@ -148,12 +148,18 @@ No tunnel is needed. The tools reach your laptop through the default `TOOL_BACKE
 
 Each `make` target is one stage of the pipeline, so CI and your laptop run the same commands.
 
+## Start your own project from it
+
+Click **Use this template** on GitHub, delete `experiments/`, and replace the five domain pieces: the rules, `tools/` with their guards, `backend/`, the eval cases with `evals/expected_outcomes.yaml`, and the agent YAML. The harness, gate, CI, identity, approval and release carry over. The guide's [Make it yours](https://ds-mathias.github.io/wxo-claims-agent-guide/#yours) page gives the build order; start each feature from `docs/specs/TEMPLATE.md`.
+
+(Repo owner: turn on **Settings → General → Template repository** so the button appears.)
+
 ## Versions
 
 Tested with ADK 2.20 and evaluation framework 1.6.7 (December 2026). The install commands take the latest versions; pin these if something has changed.
 
 ## The site
 
-`docs/` is the GitHub Pages site, built with `python site-src/build.py`. The code shown on the site is read from this repo at build time, so the two can't drift apart.
+`docs/` is the GitHub Pages site, built with `python site-src/build.py`. The code shown on the site is read from this repo at build time, and every quoted line range is recorded with a hash: if the code moves, `make unit` fails until the range is fixed and accepted with `python site-src/build.py --accept`.
 
 Independent learning project. Not affiliated with or endorsed by IBM.

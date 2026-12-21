@@ -96,9 +96,6 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <h2>Stages E1 to E11</h2>
 <p>E1 workflow versus agent · E2 consolidated tools and identity · E3 RAG · E4 MCP and LangGraph · E5 context engineering · E6 generator and evaluator loop · E7 eval suite · E8 outcome grading · E9 guardrails, approval and red-team · E10 CI gate, release, rollback · E11 native versus custom harness. Whether each stage is in the finished agent, and how its results were produced, is on the <a href="#project">Project</a> page.</p>
 
-<h2>Working with coding agents</h2>
-<p>The repo carries its own instructions for coding agents in <code>AGENTS.md</code>: the commands, the rules that are never broken (money rules in tool code, identity never in a tool argument, baselines only through <code>make rebaseline</code>) and the definition of done. <code>CLAUDE.md</code> imports it, so Codex and Claude Code read the same file. Each feature starts as a one-page spec in <code>docs/specs/</code>: the rules it touches, its golden cases with expected end states, guards, eval plan and rollback. The spec is agreed before the code, and the feature is done when its cases pass k=3 and the gate is green. <code>docs/specs/001-supervisor-approval.md</code> is the spec for the approval flow on the <a href="#guardrails">Guardrails page</a>.</p>
-
 <h2>Anti-patterns</h2>
 <div class="grid2">
 <div class="box"><h4>Rules in the prompt only</h4><p>The prompt asks; only code guarantees. Put limits and idempotency in the tool.</p></div>
