@@ -5,7 +5,7 @@ backend state, and grade the END STATE (evals/expected_outcomes.yaml), not the t
 
 Usage: python evals/outcome_harness.py --k 5 --suite regression --out evals/results/ci
 """
-import argparse, csv, glob, os, subprocess, sys
+import argparse, csv, glob, json, os, subprocess, sys
 from collections import defaultdict
 import requests
 
@@ -25,7 +25,6 @@ def journey_success(run_dir: str):
 
 def agent_reply(run_dir: str) -> str:
     """Everything the agent said to the customer in this run (text messages only)."""
-    import json
     texts = []
     for path in glob.glob(f"{run_dir}/**/messages/*.messages.json", recursive=True):
         for m in json.load(open(path)):
@@ -49,10 +48,14 @@ def main():
     ap.add_argument("--suite", default="regression", choices=["regression", "capability", "all"])
     ap.add_argument("--out", default="evals/results/e8")
     ap.add_argument("--config", default="evals/config.yaml")
+    ap.add_argument("--cases", default=None, help="comma-separated case names to run (default: the whole suite)")
+    ap.add_argument("--agent", default=None, help="run the suite against this agent instead of the one in the tests")
     ap.add_argument("--env", default=None, help="Orchestrate env to re-activate each trial (needs WO_API_KEY)")
     a = ap.parse_args()
 
     cases = load(suite=a.suite)
+    if a.cases:
+        cases = {c: spec for c, spec in cases.items() if c in a.cases.split(",")}
     rows = []
     for trial in range(1, a.k + 1):
         refresh_login(a.env)
@@ -66,8 +69,16 @@ def main():
                 rows.append({**base, "outcome_correct": False, "journey_success": None,
                              "evidence": f"missing test file {test_file}"})
                 continue
-            requests.post(f"{BACKEND}/reset", timeout=10)
+            # The case's customer: tools read it from the session (runtime_context); the mock
+            # identity provider signs the test user in as the same customer for MCP tools.
+            customer = json.load(open(test_file)).get("runtime_context", {}).get("customer_id")
+            requests.post(f"{BACKEND}/reset", json={"signed_in_as": customer}, timeout=10)
             run_dir = f"{a.out}/trial{trial}/{case}"
+            if a.agent:   # same cases, another agent (E4 MCP, E11 LangGraph)
+                os.makedirs(run_dir, exist_ok=True)
+                test = json.load(open(test_file))
+                test_file = f"{run_dir}/{case}.json"
+                json.dump({**test, "agent": a.agent}, open(test_file, "w"), indent=2)
             subprocess.run(["orchestrate", "evaluations", "evaluate", "-c", a.config,
                             "-p", test_file, "-o", run_dir], check=False)
             journey = journey_success(run_dir)
