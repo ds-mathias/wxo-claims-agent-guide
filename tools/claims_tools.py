@@ -129,18 +129,33 @@ def flag_for_review(claim_id: str, reason: str) -> dict:
 
 
 @tool(permission=ToolPermission.READ_WRITE)
-def issue_approved_payout(claim_id: str, amount_gbp: float) -> dict:
+def issue_approved_payout(claim_id: str, approved: bool) -> dict:
     """Pay a claim above 5000 GBP after supervisor approval. Only payout_approval_flow may call this.
+
+    The amount is recomputed here from the claim and policy (rules R1, R2, R4), never taken
+    from the model or the conversation, and the claim must still need approval.
 
     Args:
         claim_id: Claim reference.
-        amount_gbp: Approved amount.
+        approved: The supervisor's decision from the approval form.
 
     Returns:
-        The payout record.
+        The payout record, or an error explaining why it was refused.
     """
+    if approved is not True:                                                # no decision, no payout
+        return {"status": f"{claim_id} was not approved; it stays with a handler"}
     claim = requests.get(f"{_backend()}/claims/{claim_id}", timeout=10).json()
-    if claim["status"] == "paid":
+    pol = requests.get(f"{_backend()}/policies/{claim['policy_id']}", timeout=10).json()
+    if claim["status"] == "paid":                                          # R7
         return {"error": f"{claim_id} is already paid"}
+    if not pol["start"] <= claim["incident_date"] <= pol["end"]:            # R1
+        return {"error": f"{claim_id} is not covered; nothing to approve"}
+    late = (date.fromisoformat(claim["reported_date"]) - date.fromisoformat(claim["incident_date"])).days
+    history = requests.get(f"{_backend()}/customers/{claim['customer_id']}/claims", timeout=10).json()
+    if late > 30 or len(history) >= 3:                                      # R4
+        return {"error": f"{claim_id} has a fraud signal; it goes to fraud review, not approval"}
+    amount = max(0, min(claim["assessed_damage_gbp"], pol["vehicle_value_gbp"]) - pol["excess_gbp"])
+    if amount <= APPROVAL_LIMIT_GBP:                                        # R3: only large payouts come here
+        return {"error": f"{claim_id} does not need approval; use issue_payout"}
     return requests.post(f"{_backend()}/payouts", timeout=10, headers={"Idempotency-Key": claim_id},
-                         json={"claim_id": claim_id, "amount_gbp": amount_gbp}).json()
+                         json={"claim_id": claim_id, "amount_gbp": amount}).json()

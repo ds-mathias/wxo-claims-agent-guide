@@ -214,12 +214,17 @@
   },
   "tools/claims_tools.py::issue_approved_payout": {
     "decorator": "tool(permission=ToolPermission.READ_WRITE)",
-    "doc": "Pay a claim above 5000 GBP after supervisor approval. Only payout_approval_flow may call this.\n\nThe amount is recomputed here from the claim and policy (rules R1, R2, R4), never taken\nfrom the model or the conversation, and the claim must still need approval.\n\nArgs:\n    claim_id: Claim reference.\n\nReturns:\n    The payout record, or an error explaining why it was refused.",
+    "doc": "Pay a claim above 5000 GBP after supervisor approval. Only payout_approval_flow may call this.\n\nThe amount is recomputed here from the claim and policy (rules R1, R2, R4), never taken\nfrom the model or the conversation, and the claim must still need approval.\n\nArgs:\n    claim_id: Claim reference.\n    approved: The supervisor's decision from the approval form.\n\nReturns:\n    The payout record, or an error explaining why it was refused.",
     "params": [
       {
         "default": null,
         "name": "claim_id",
         "type": "str"
+      },
+      {
+        "default": null,
+        "name": "approved",
+        "type": "bool"
       }
     ],
     "platform_context": false,

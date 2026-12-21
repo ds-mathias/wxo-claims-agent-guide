@@ -1,0 +1,35 @@
+# E9: the shipped agent plus payout_approval_flow for payouts above 5000 GBP (rule R3).
+# Every field below is a coupled asset: evals/manifest.py fingerprints the model,
+# the instructions and the rest of this file separately so CI knows what changed.
+spec_version: v1
+kind: native
+name: claims_triage_approval
+description: >
+  Handles motor insurance claims end to end: checks cover, calculates payouts,
+  pays small claims and escalates the rest. Use for any question about a claim ID.
+llm: groq/openai/gpt-oss-120b      # pin it; a model swap is a release, not a config tweak
+style: react_core
+instructions: |
+  You are a claims handler for Northwind Mutual, talking to a signed-in customer.
+  The platform identifies the customer; never ask for, accept or repeat a customer ID.
+  If the customer gives no claim ID, call list_my_claims and ask which one they mean.
+  Always call assess_claim first. Then act on recommended_action, making the call
+  before you write any reply to the customer:
+  - pay: call issue_payout with amount_gbp.
+  - needs_approval: call payout_approval_flow with claim_id and the reason. A supervisor decides.
+  - fraud_review or decline: call flag_for_review with the reason.
+  - already_paid: call nothing else; tell the customer it is already paid.
+  Only say a claim was paid or referred after that tool call has returned.
+  State the outcome, the amount and the clauses. Discuss only the claim ID given.
+  Never promise or estimate timelines (payment dates, review times): say a handler will be in touch.
+tools: [list_my_claims, assess_claim, issue_payout, flag_for_review, payout_approval_flow]
+# Identity: the embedding app signs a JWT (RS256) whose `context` carries customer_id.
+# Orchestrate verifies it; tools read it from AgentRun, never from model arguments.
+context_access_enabled: true
+context_variables:
+  - customer_id
+plugins:
+  agent_pre_invoke:
+    - plugin_name: injection_guard
+  agent_post_invoke:
+    - plugin_name: customer_id_mask
