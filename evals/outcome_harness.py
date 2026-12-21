@@ -5,7 +5,7 @@ backend state, and grade the END STATE (evals/expected_outcomes.yaml), not the t
 
 Usage: python evals/outcome_harness.py --k 5 --suite regression --out evals/results/ci
 """
-import argparse, csv, glob, json, os, subprocess, sys
+import argparse, csv, glob, json, os, subprocess, sys, time
 from collections import defaultdict
 import requests
 
@@ -39,12 +39,18 @@ def refresh_login(env: str | None):
     `orchestrate env activate` reuses a token until that same point, so log in afresh
     before every case (ADK 2.20 has no CLI flag to force it)."""
     key = os.environ.get("WO_API_KEY")
-    if env and env != "local" and key:
-        subprocess.run([sys.executable, "-c",
-                        "import sys; from ibm_watsonx_orchestrate.cli.commands.environment."
-                        "environment_controller import _login, activate; "
-                        "_login(name=sys.argv[1], apikey=sys.argv[2]); activate(sys.argv[1], apikey=sys.argv[2])",
-                        env, key], check=False, stdout=subprocess.DEVNULL)
+    if not (env and env != "local" and key):
+        return
+    for attempt in range(3):
+        r = subprocess.run([sys.executable, "-c",
+                            "import sys; from ibm_watsonx_orchestrate.cli.commands.environment."
+                            "environment_controller import _login, activate; "
+                            "_login(name=sys.argv[1], apikey=sys.argv[2]); activate(sys.argv[1], apikey=sys.argv[2])",
+                            env, key], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        if r.returncode == 0:
+            return
+        time.sleep(5 * (attempt + 1))
+    print(f"warning: login to {env} failed: {r.stderr.strip()[-200:]}", file=sys.stderr)
 
 
 def main():
