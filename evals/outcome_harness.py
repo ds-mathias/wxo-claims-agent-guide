@@ -34,12 +34,17 @@ def agent_reply(run_dir: str) -> str:
 
 
 def refresh_login(env: str | None):
-    """SaaS tokens last an hour and `evaluations evaluate` asks for the API key on a
-    terminal when one expires, which fails mid-run. Re-activate with WO_API_KEY first."""
+    """SaaS tokens last an hour, and `evaluations evaluate` asks for the API key on a terminal
+    when the token is within 10 minutes of expiry, which fails a non-interactive run.
+    `orchestrate env activate` reuses a token until that same point, so log in afresh
+    before every case (ADK 2.20 has no CLI flag to force it)."""
     key = os.environ.get("WO_API_KEY")
     if env and env != "local" and key:
-        subprocess.run(["orchestrate", "env", "activate", env, "--api-key", key],
-                       check=False, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, "-c",
+                        "import sys; from ibm_watsonx_orchestrate.cli.commands.environment."
+                        "environment_controller import _login, activate; "
+                        "_login(name=sys.argv[1], apikey=sys.argv[2]); activate(sys.argv[1], apikey=sys.argv[2])",
+                        env, key], check=False, stdout=subprocess.DEVNULL)
 
 
 def main():
@@ -58,8 +63,8 @@ def main():
         cases = {c: spec for c, spec in cases.items() if c in a.cases.split(",")}
     rows = []
     for trial in range(1, a.k + 1):
-        refresh_login(a.env)
         for case, spec in cases.items():
+            refresh_login(a.env)   # per case: a slow trial can outlast the one-hour token
             test_file = f"{TEST_DIRS[spec['suite']]}/{case}.json"
             base = {"case": case, "suite": spec["suite"], "rules": " ".join(spec.get("rules", [])),
                     "trial": trial}
