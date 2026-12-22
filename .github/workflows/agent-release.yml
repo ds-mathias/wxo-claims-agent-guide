@@ -17,9 +17,13 @@ jobs:
     env:
       WO_INSTANCE_URL: ${{ secrets.WO_INSTANCE_URL }}
       WO_API_KEY: ${{ secrets.WO_API_KEY }}
-      # Public URL the tenant's tools use to reach the claims backend (repository variable).
-      # Required on SaaS: Orchestrate-hosted tools cannot reach the runner's localhost.
+      # The claims backend at a stable public URL (repository variable), for example the
+      # mock deployed as a small container behind an API key, or the customer's staging
+      # system. The runner does not host it: the tenant's tools run in IBM's cloud and cannot
+      # reach the runner. The tools (TOOL_BACKEND) and the harness's reset and state calls
+      # (NW_BACKEND) must use the same backend.
       TOOL_BACKEND: ${{ vars.NW_TOOL_BACKEND }}
+      NW_BACKEND: ${{ vars.NW_TOOL_BACKEND }}
     steps:
       - uses: actions/checkout@v4
       - run: pip install -r requirements-dev.txt "ibm-watsonx-orchestrate[agentops]"
