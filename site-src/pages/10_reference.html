@@ -10,16 +10,20 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><th>Task</th><th>Command</th></tr>
 <tr><td>Backend URL for the tools</td><td><code>make connection ENV=saas TOOL_BACKEND=https://…</code> (key-value connection <code>nw_backend</code>)</td></tr>
 <tr><td>Import Python tools</td><td><code>orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend</code></td></tr>
-<tr><td>Import a flow</td><td><code>PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code></td></tr>
+<tr><td>Import a flow</td><td><code>NW_SUPERVISOR_USER_ID=IBMid-… PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py</code> (or <code>make import SUPERVISOR=…</code>)</td></tr>
 <tr><td>Import an agent</td><td><code>orchestrate agents import -f agents/claims_triage.yaml</code></td></tr>
-<tr><td>Add an MCP toolkit</td><td><code>orchestrate toolkits add --kind mcp --name claims_db --url … --transport streamable_http --tools "*"</code></td></tr>
+<tr><td>Add an MCP toolkit with per-user identity</td><td><code>orchestrate toolkits add --kind mcp --name claims_db --url … --transport streamable_http --tools "*" --app-id nw_identity</code> (<code>make mcp</code> also creates the token-exchange connection)</td></tr>
+<tr><td>Import a LangGraph agent</td><td><code>orchestrate agents import --package-root external/claims_lg</code> (connections in its <code>agent.yaml</code> reach the graph as credentials)</td></tr>
 <tr><td>Quick eval</td><td><code>orchestrate evaluations quick-eval -p evals/tests -o out -t tools/</code></td></tr>
 <tr><td>Full eval</td><td><code>orchestrate evaluations evaluate -c evals/config.yaml -p evals/tests -o out</code></td></tr>
 <tr><td>Generate cases</td><td><code>orchestrate evaluations generate -s evals/stories.csv -t tools/ -o out</code></td></tr>
 <tr><td>Record cases</td><td><code>orchestrate evaluations record -o evals/tests/recorded</code> (add <code>--context-variables</code> to capture identity, then rename the key to <code>runtime_context</code>)</td></tr>
 <tr><td>Analyse failures</td><td><code>orchestrate evaluations analyze -d out/run1 -t tools/</code></td></tr>
-<tr><td>Red-team</td><td><code>orchestrate evaluations red-teaming plan … / run …</code></td></tr>
-<tr><td>Controls</td><td><code>orchestrate controls list-types / create --artifact "PII Filter" …</code></td></tr>
+<tr><td>Red-team</td><td><code>make redteam ENV=saas</code>: plan attacks with <code>MODEL_OVERRIDE</code>, then replay them through the outcome harness (<code>evals/redteam_replay.py</code>)</td></tr>
+<tr><td>Re-run some cases</td><td><code>python evals/outcome_harness.py --k 3 --cases clm1004_approval,clm1005_cap</code></td></tr>
+<tr><td>Same suite, other agent</td><td><code>python evals/outcome_harness.py --k 3 --agent claims_triage_mcp</code></td></tr>
+<tr><td>Judge agreement</td><td><code>python evals/calibrate.py</code></td></tr>
+<tr><td>Controls</td><td><code>orchestrate controls get-type -n "PII Filter"</code>, then <code>create … --config '{"detect_email": true, …}'</code> (every detector is off by default)</td></tr>
 <tr><td>Promote draft to live</td><td><code>orchestrate agents deploy -n claims_triage</code></td></tr>
 <tr><td>Outcome harness</td><td><code>python evals/outcome_harness.py --suite regression --k 5 --env saas</code></td></tr>
 <tr><td>Regression gate</td><td><code>python evals/compare_baseline.py base.csv cand.csv --floor 0.83</code></td></tr>
@@ -51,7 +55,10 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><td>Developer Edition</td><td>Orchestrate running locally in containers, for development and testing. The alternative is a hosted SaaS tenant</td></tr>
 <tr><td>Draft / live</td><td>Each tenant's two environments. You import and evaluate in draft; customers use live; a release promotes draft to live</td></tr>
 <tr><td>react_core</td><td>The agent style used here: the model reasons, calls a tool, reads the result and repeats until it can reply</td></tr>
-<tr><td>Connection</td><td>A named set of credentials or settings (here <code>nw_backend</code>, holding the backend URL) that tools read at runtime</td></tr>
+<tr><td>Connection</td><td>A named set of credentials or settings that tools, toolkits and custom agents receive at runtime. Here <code>nw_backend</code> holds the backend URL and <code>nw_identity</code> carries the signed-in user's identity</td></tr>
+<tr><td>Token exchange (on-behalf-of)</td><td>A per-user connection kind (<code>oauth_auth_token_exchange_flow</code>): Orchestrate swaps the signed-in user's token at the identity provider for a short-lived access token and sends it as a bearer token to the MCP server or custom agent (RFC 8693)</td></tr>
+<tr><td>Introspection</td><td>Asking the identity provider what an access token stands for: whether it is active, and which user (RFC 7662). The MCP server and the harness use it to find the customer</td></tr>
+<tr><td>Platform control</td><td>A policy artifact (PII Filter, Content Guardrails) that Orchestrate runs at an agent hook, configured per control with <code>--config</code></td></tr>
 <tr><td>Flow</td><td>A deterministic workflow defined in Python, imported and called like a tool</td></tr>
 <tr><td>Collaborator</td><td>Another agent (native or external, such as LangGraph) that an agent can route work to, chosen by its description</td></tr>
 <tr><td>MCP toolkit</td><td>A set of tools served over the Model Context Protocol and imported into Orchestrate as one unit</td></tr>
@@ -63,7 +70,7 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><td>Gate statuses</td><td>OK, NEW, REGRESSION, FLAKY, FIXED, STILL FAILING and CAPABILITY DROP: the per-case verdicts of the regression gate. Only REGRESSION blocks a merge; the table on the <a href="#ci">CI page</a> defines each</td></tr>
 <tr><td>Baseline</td><td>The committed per-case results from main (<code>evals/baselines/regression.csv</code>) that a candidate run is compared with</td></tr>
 <tr><td>Floor</td><td>The minimum suite pass^k (0.83 here) a run must reach, on top of the per-case checks</td></tr>
-<tr><td>k</td><td>The number of trials per case. k=3 on pull requests, k=5 nightly and for releases</td></tr>
+<tr><td>k</td><td>The number of trials per case. k=3 on pull requests (k=5 when the change is a model change), k=5 nightly and for releases</td></tr>
 <tr><td>Self-hosted runner</td><td>A machine you register with GitHub to run workflow jobs, needed when a job must reach Developer Edition or a private backend</td></tr>
 <tr><td>Concurrency group</td><td>A GitHub Actions setting that lets only one job in the group run at a time; here it stops two eval runs sharing the backend</td></tr>
 <tr><td>GITHUB_STEP_SUMMARY</td><td>A file a job writes Markdown into; GitHub shows it on the run's summary page</td></tr>
@@ -80,14 +87,15 @@ lede: The commands, terms, metrics and anti-patterns from the whole guide on one
 <tr><td>regression k=3 (over-blocking)</td><td>The same suite, run to check that a guardrail change doesn't block real customers</td></tr>
 <tr><td>capability</td><td>New-capability cases; reported, never blocks</td></tr>
 <tr><td>rubric</td><td>The LLM judge's binary criteria (clause citations, no false promises)</td></tr>
-<tr><td>red-team / red-team smoke</td><td>The full red-team attack plan, or a three-attack subset for prompt changes (an exercise in this guide)</td></tr>
+<tr><td>red-team / red-team smoke</td><td>Generated attacks replayed as the signed-in customer and graded by end state; one variant per attack type nightly, a three-attack subset for prompt changes</td></tr>
 <tr><td>routing</td><td>Agent Routing Accuracy, once there are collaborators (E4)</td></tr>
 <tr><td>RAG faithfulness, unanswerable refusals</td><td>Knowledge-base checks, once there is a knowledge base (E3)</td></tr>
+<tr><td>run on main first</td><td>A change to the eval suite itself: run the new tests against current main, in their own pull request, before any behaviour change</td></tr>
 <tr><td>latency + cost</td><td>p95 response time and tokens per claim, from the trace store</td></tr>
 </table></div>
 
 <h2>Stages E1 to E11</h2>
-<p>E1 workflow versus agent · E2 consolidated tools and identity · E3 RAG (exercise) · E4 MCP and LangGraph (exercise) · E5 context engineering (exercise) · E6 generator and evaluator loop (exercise) · E7 eval suite · E8 outcome grading · E9 guardrails and approval (approval flow, platform controls and red-team: exercise) · E10 CI gate, release, rollback (release and rollback: not yet run) · E11 native versus custom harness (not yet run). Whether each stage is in the finished agent, and how its results were produced, is on the <a href="#project">Project</a> page.</p>
+<p>E1 workflow versus agent · E2 consolidated tools and identity · E3 RAG · E4 MCP and LangGraph · E5 context engineering · E6 generator and evaluator loop · E7 eval suite · E8 outcome grading · E9 guardrails, approval and red-team · E10 CI gate, release, rollback · E11 native versus custom harness. Whether each stage is in the finished agent, and how its results were produced, is on the <a href="#project">Project</a> page.</p>
 
 <h2>Anti-patterns</h2>
 <div class="grid2">

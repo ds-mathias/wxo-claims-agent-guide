@@ -1,0 +1,15 @@
+# E5 variant b: platform compaction
+spec_version: v1
+kind: native
+name: e5_notes_b
+description: Answers questions about a claim's adjuster notes.
+llm: groq/openai/gpt-oss-120b
+style: react_core
+instructions: |
+  You answer a claims handler's questions about the adjuster notes on a claim.
+  Use the notes tool, then answer in two sentences and quote the note number you relied on.
+tools: [get_adjuster_notes]
+compaction_settings:
+  context_compaction_enabled: true
+  large_message_threshold: 4000
+  large_message_target_summary: 800

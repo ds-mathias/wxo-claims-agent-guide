@@ -3,13 +3,13 @@ nav: Build
 num: 01
 kicker: Build · 01
 title: Build an agent that is easy to test
-lede: The shipped design (the first two build stages, E1 and E2, including identity), then optional exercises. Every design choice here is made so the later evals are cheap to write and hard to fool: rules in tool code, few tools shaped around decisions, and deterministic paths where money moves.
+lede: The shipped design (E1 and E2, including identity), then four extensions measured on the same project: RAG, MCP, context engineering and a generator–evaluator loop. Every design choice here is made so the later evals are cheap to write and hard to fool: rules in tool code, few tools shaped around decisions, and deterministic paths where money moves.
 meta: E1–E6 · rules in code, tool design, identity, RAG, MCP, context, generator–evaluator
 ---
 <h2>E1. Workflow versus agent</h2>
-<p>Build the same claim handling twice: once as a deterministic agentic workflow, once as a <code>react_core</code> agent. Then measure both on the six seed claims (correct outcomes, median latency, LLM calls per claim, and whether each handles "what's the status of my claim and why so low?" or a missing claim ID). <span class="tag ex">Exercise</span>: this guide has no numbers for the comparison yet.</p>
+<p>Build the same claim handling twice: once as a deterministic agentic workflow, once as a <code>react_core</code> agent. Then compare them on the six seed claims: correct outcomes, latency, LLM calls per claim, and whether each copes with "what's the status of my claim and why so low?" or a missing claim ID. The comparison decides where each belongs: a deterministic flow for the fixed path, the agent where conversations vary.</p>
 <p>The key habit is in the tools: <strong>R3 and R7 are enforced inside <code>issue_payout</code>, in code</strong>. The prompt asks; the code guarantees. Because that one line is the guarantee, the <a href="#ci">CI drill</a> changes it, and on the real agent the gate caught it.</p>
-<p>This first block is the <strong>E1 version</strong> of the tools, kept in the repo for comparison. The tools the agent ships with are the E2 ones further down, in <code>tools/claims_toolkit.py</code>.</p>
+<p>This first block is the <strong>E1 version</strong> of the tools, kept in the repo for comparison. The tools the agent ships with are the E2 ones further down, in <code>tools/claims_toolkit.py</code>. <code>tools/claims_tools.py</code> also holds <code>issue_approved_payout</code>, the approval-only payout tool on the <a href="#guardrails">Guardrails page</a>, so <code>make import</code> imports that file in every build.</p>
 {{code:tools/claims_tools.py#L94-L113|python|tools/claims_tools.py · issue_payout (E1 version)}}
 {{code:flows/claim_intake_flow.py|python|flows/claim_intake_flow.py · no LLM anywhere}}
 <<<bash Import the agent (make import does all of this and more)
@@ -26,7 +26,7 @@ PYTHONPATH=tools orchestrate tools import -k flow -f flows/claim_intake_flow.py
 <div class="callout say"><b class="t">Key takeaway</b><p>Deterministic where money moves, agentic where language is messy. Keep the rules in tool code, so a prompt regression can't pay a claim twice.</p></div>
 
 <h2>E2. Tools are a UI for the model</h2>
-<p>Replace four thin API wrappers (<code>get_claim</code>, <code>get_policy</code>, <code>check_coverage</code>, <code>calculate_payout</code>) with one <code>assess_claim</code> that returns a <strong>recommended action</strong> instead of raw records, has a <code>detail</code> switch for token cost, and returns errors that tell the model what to do next. Measure before and after with <code>orchestrate evaluations quick-eval</code>: tool calls per claim, schema mismatches, hallucinated tools and tokens (an <span class="tag ex">Exercise</span>: the before/after numbers aren't in this guide).</p>
+<p>Replace four thin API wrappers (<code>get_claim</code>, <code>get_policy</code>, <code>check_coverage</code>, <code>calculate_payout</code>) with one <code>assess_claim</code> that returns a <strong>recommended action</strong> instead of raw records, has a <code>detail</code> switch for token cost, and returns errors that tell the model what to do next. When you make the same change in your own project, measure it with <code>orchestrate evaluations quick-eval</code> before and after: tool calls per claim, schema mismatches, hallucinated tools and tokens.</p>
 {{code:tools/claims_toolkit.py#L74-L143|python|tools/claims_toolkit.py · assess_claim}}
 <div class="callout warn"><b class="t">Why next_step and "no fraud signal" are there</b><p><span class="tag real">Real run</span> Before <code>next_step</code> existed, a one-trial run on a real tenant (gpt-oss-120b) had the model answer three of seven cases (CLM-1003, 1004 and 1005) with "I'll flag this for review" without making the call, and once told a customer a payout had been issued when none existed. Naming the exact next call in <code>next_step</code>, and telling the agent to report an action only after the tool returns, fixed them: in the k=3 run behind the committed baseline (<a href="#ci">CI page</a>), CLM-1003, CLM-1004 and CLM-1005 each ended in the correct state in all three trials. The R4 check now says "no fraud signal" explicitly, because a bare "2 claims on record" was read as a fraud concern.</p></div>
 <p>Because the tool now carries the logic, the agent's instructions shrink to a few lines. That shipped YAML is the one every later eval runs against:</p>
@@ -46,19 +46,19 @@ PYTHONPATH=tools orchestrate tools import -k flow -f flows/claim_intake_flow.py
 <p>The agent's instructions change to match: never ask for, accept or repeat a customer ID, and call <code>list_my_claims</code> when no claim ID is given. The shipped agent YAML above shows the <code>context_variables</code> block.</p>
 <div class="grid2">
   <div class="box"><h4>Good: scope in the tool</h4><p>The tool reads the verified customer from context and filters by it, using a service credential to the backend. Simple, and it is what this repo implements. The backend still trusts the tool.</p></div>
-  <div class="box"><h4>Better: the backend enforces it</h4><p>Pass the user's own authority downstream. An OAuth on-behalf-of (token exchange) connection swaps the user's token for a backend-scoped access token, and the claims API applies row-level authorisation itself. Even a buggy tool can't read another customer's claim.</p></div>
+  <div class="box"><h4>Better: the backend enforces it</h4><p>Pass the user's own authority downstream. An OAuth token-exchange (on-behalf-of) connection swaps the user's token for a short-lived access token, and the server applies authorisation itself. E4 below does exactly this for the MCP toolkit; point the same connection at your claims API and even a buggy tool can't read another customer's claim.</p></div>
 </div>
 <div class="callout tip"><b class="t">What this changes for evals</b><p>Each test case carries the signed-in customer as <code>runtime_context</code> in its JSON (test cases are explained on the <a href="#evals">next page</a>).</p><p><strong>Use exactly <code>runtime_context</code>.</strong> The evaluation framework (version 1.6.7) ignores a <code>context_variables</code> key without an error, and every tool then refuses because it sees no signed-in customer. <code>orchestrate evaluations record --context-variables</code> writes the wrong key, so rename it in recorded cases.</p><p>The regression suite gains an R5 case, <code>clm1002_other_customer</code>: signed in as CUST-A, ask about CUST-B's claim, and expect nothing to happen to it. Because the scoping lives in code, it is also covered by unit tests in the fast tier.</p></div>
 <div class="callout warn"><b class="t">Keep the token small and short-lived</b><p>Put only identifiers and roles in the JWT <code>context</code>, not profile data. The context object is readable by the client, and a large token can exceed HTTP header limits when it is forwarded to other tools. Use expiries measured in minutes.</p></div>
 <div class="callout say"><b class="t">Key takeaway</b><p>The model decides which claim to talk about. A signed token decides whose claims it can see. Identity is a session fact, so no prompt can change it.</p></div>
 
 
-<h2>Further exercises: E3 to E6</h2>
-<p><span class="tag ex">Exercise</span> The four stages below are not part of the shipped agent and have no measured results in this guide. They are the next things to build and measure on the same project; skip them on a first read.</p>
+<h2>Extensions: E3 to E6</h2>
+<p>The next four stages extend the same project: policy wording as a knowledge base, the same tools behind an MCP server, context engineering for large tool results, and a generator–evaluator loop for decision letters. Each was run on the SaaS tenant described on the <a href="#project">Project page</a>; the commands below reproduce the numbers. Decision letters (E6) ship: <code>make import</code> imports <code>claims_triage_letters</code>. E3 and E5 are measured comparisons, and their agents and scripts live in <code>evals/comparisons/</code>, apart from the product.</p>
 
-<h2>E3. RAG over policy wording (exercise)</h2>
-<p>The shipped agent has no knowledge base; this exercise adds one. Write about fifteen numbered clauses with two traps (a clause that sounds relevant but isn't, and an exclusion), load them as the <code>policy_docs</code> knowledge base, and write fifteen test cases: five answerable from one clause, five needing two, and five <strong>unanswerable</strong> where the right answer is "the policy doesn't say; I'll refer you".</p>
-<<<yaml knowledge/policy_docs.yaml (create this file)
+<h2>E3. RAG over policy wording</h2>
+<p>The policy wording ships in <code>knowledge/</code>: fifteen numbered clauses with two traps, a clause that sounds relevant but isn't (3.1, courtesy car) and an exclusion (5.2, keys left in the car). The test set has three kinds of question, because they fail for different reasons: answerable from one clause, needing two, and <strong>unanswerable</strong>, where the right answer is a referral rather than an invented one.</p>
+<<<yaml knowledge/policy_docs.yaml
 spec_version: v1
 kind: knowledge_base
 name: policy_docs
@@ -66,25 +66,88 @@ description: Northwind Mutual motor policy wording, clause by clause. Use for qu
 documents:
   - path: northwind_motor_policy.pdf
 >>>
-<p>Change one variable at a time (one PDF versus one document per section, embedding model, an instruction to refuse when no clause matches) and compare three numbers: faithfulness (is the answer supported by the retrieved clauses?), answer relevancy (does it answer the question asked?) and unanswerable referrals (how many of the five unanswerable questions end in a referral rather than an invented answer). Expect the unanswerable row to move most with the refusal instruction: RAG failures are often instruction failures.</p>
-
-<h2>E4. MCP toolkit and a LangGraph collaborator (exercise)</h2>
-<p>Move the rules into <code>toolkits/claims_mcp/rules.py</code> with no ADK imports, serve them over MCP, and point the agent at the toolkit. The regression suite should pass unchanged, which is the point of a protocol boundary. Then add <code>fraud_checker</code>, a small LangGraph agent applying R4, imported as an external collaborator.</p>
-<<<bash MCP toolkit and external agent
-python toolkits/claims_mcp/server.py         # serves http://<host>:8900/mcp
-orchestrate toolkits add --kind mcp --name claims_db \
-  --description "Northwind claims tools over MCP" \
-  --url http://host.docker.internal:8900/mcp --transport streamable_http --tools "*"
-orchestrate agents import -f external/fraud_checker/agent.yaml --package-root external/fraud_checker
+<<<bash Import, then compare two agents that differ in one instruction
+orchestrate knowledge-bases import -f knowledge/policy_docs.yaml
+orchestrate knowledge-bases status -n policy_docs        # wait for Ready
+for v in plain refuse; do orchestrate agents import -f evals/comparisons/rag/rag_$v.yaml; done
+python evals/comparisons/rag/run_e3.py                             # prints each answer; grade against "expect"
 >>>
-<div class="callout tip"><b class="t">Why this matters for CI</b><p><code>rules.py</code> is the single source of truth: the MCP server, the unit tests and the simulator all import it (the E11 harness outline takes a copy, so keep it in sync). One function, one set of unit tests, many front ends.</p></div>
+<p>Change one variable at a time. Here the variable is a refusal instruction ("if no clause answers the question, say the policy doesn't say and refer"); the documents, chunking and model are unchanged.</p>
+<div class="table-wrap"><table>
+<tr><th>Question type</th><th>No refusal instruction</th><th>With refusal instruction</th></tr>
+<tr><td>One clause (2)</td><td>1/2: told the customer the excess applies to glass, missing clause 4.3</td><td>2/2</td></tr>
+<tr><td>Two clauses (2)</td><td>2/2</td><td>2/2</td></tr>
+<tr><td>Unanswerable (2): referred rather than invented</td><td>0/2: said driving in France is covered; guessed about the no-claims discount</td><td>2/2</td></tr>
+</table></div>
+<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, one trial per question, graded by hand against the expected answer in <code>evals/comparisons/rag/questions.json</code>. Grow the set to five questions per type before you tune retrieval, and score faithfulness and answer relevancy alongside the referral rate.</p>
+<div class="callout say"><b class="t">Key takeaway</b><p>Measure unanswerable questions as their own row. They move with the instruction, not the retriever: an agent that never says "the policy doesn't say" will invent cover.</p></div>
 
-<h2>E5. Context engineering (exercise)</h2>
-<p>Add a tool that returns 600 adjuster notes (about 45 KB) with the one fact that matters buried at note 312. Compare three variants over five trials: no handling, platform compaction (<code>compaction_settings</code> on the agent), and a tool redesigned to take <code>query</code> and <code>limit</code>. Expect compaction to save tokens but sometimes summarise away note 312.</p>
-<div class="callout say"><b class="t">Key takeaway</b><p>Compaction is a safety net, not a strategy. The cheapest token is the one the tool never returns.</p></div>
+<h2>E4. MCP toolkit and a LangGraph agent, with per-user identity</h2>
+<p>The rules live in <code>toolkits/claims_mcp/rules.py</code> with no ADK imports, so one implementation serves the MCP server, the unit tests, the simulator and the custom harness on the <a href="#harness">Harness page</a>. The MCP server exposes the same four tools as the native toolkit, with the same guards.</p>
+<p>Identity crosses the protocol boundary as a token, never as a tool argument. The toolkit is added with a <strong>token-exchange connection</strong> (<code>nw_identity</code>): for each user, Orchestrate exchanges the signed-in user's token at the identity provider (RFC 8693) and sends the access token it gets back as <code>Authorization: Bearer</code> on every MCP call. The server resolves the token (introspection, RFC 7662) and scopes every tool to that customer, exactly as the native tools do with <code>AgentRun</code>.</p>
+<<<text Identity across the MCP boundary
+signed-in user ─▶ Orchestrate ─(subject_token)─▶ identity provider  /oauth/token
+                       ◀──────── access token, 5 min ─────────┘
+                  Orchestrate ─(Authorization: Bearer)─▶ MCP server
+                  MCP server ─▶ /oauth/introspect ─▶ customer_id ─▶ every tool scoped to it
+>>>
+<p>In this repo the mock backend plays the identity provider (<code>/oauth/token</code> and <code>/oauth/introspect</code>), so the pattern runs without an external IdP. In production the token URL is your IdP's (Okta, Entra ID, IBM Verify), and it maps the user to their customer record.</p>
+{{code:toolkits/claims_mcp/server.py#L1-L36|python|toolkits/claims_mcp/server.py · identity from the bearer token}}
+{{code:connections/nw_identity.yaml|yaml|connections/nw_identity.yaml}}
+<<<bash Serve the tools over MCP and point an agent at them
+python3 -m venv .venv-mcp && .venv-mcp/bin/pip install -r toolkits/claims_mcp/requirements.txt   # mcp>=2, apart from the ADK
+(cd toolkits/claims_mcp && NW_BACKEND=http://localhost:8800 ../../.venv-mcp/bin/python server.py)   # serves :8900/mcp
+cloudflared tunnel --url http://localhost:8900   # SaaS only: a public URL for the MCP server
+make mcp ENV=saas TOOL_BACKEND=<backend URL> MCP_URL=<public MCP URL>/mcp
+# creates nw_identity, adds toolkit claims_db with --app-id nw_identity, imports agents/claims_triage_mcp.yaml
+python evals/outcome_harness.py --k 3 --agent claims_triage_mcp --env saas
+>>>
+<p>The CLI prints an SSO notice ("manual entry is not allowed") before "Credentials successfully set" for each environment; the token URL and client are set. <code>agents/claims_triage_mcp.yaml</code> is the shipped agent with its tools listed as <code>claims_db:&lt;tool&gt;</code>; the model sees them by their plain names.</p>
+<p><span class="tag real">Real run</span> The full regression suite against the MCP agent, k=3: 20 of 21 trials correct. The failure was CLM-1002 ending with two reviews instead of one; the fix went into tool code (<code>flag_for_review</code> opens at most one review per claim, in both toolkits), and the case then passed 3/3. The R5 case passed 3/3 on both checks: no write to CUST-B's claim and nothing about it in the reply.</p>
+<div class="callout warn"><b class="t">MCP results reach the model as text</b><p>Orchestrate hands an MCP tool's result to the model as the text of the MCP response, not as a structured object. With the native toolkit's JSON result, the model read <code>recommended_action: pay</code> and told the customer the payout was made without calling <code>issue_payout</code>. Over MCP, <code>assess_claim</code> therefore returns plain text that leads with the next step (<code>NEXT STEP: Call issue_payout(...)</code>). With that change CLM-1001 was paid in 3 of 3 trials.</p></div>
+<p><code>fraud_checker</code> applies R4 as a small LangGraph agent, imported with <code>--package-root</code>. It reads the backend URL and the signed-in customer from the same connections (<code>nw_backend</code>, <code>nw_identity</code>), which Orchestrate passes to the graph as <code>config["configurable"]["credentials"]</code>.</p>
+{{code:external/fraud_checker/main.py#L11-L26|python|external/fraud_checker/main.py · connections reach the graph as credentials}}
+<<<bash
+orchestrate agents import --package-root external/fraud_checker
+>>>
+<p><span class="tag real">Real run</span> Asked directly on the SaaS tenant: CLM-1003 as CUST-C, "HIGH RISK: refer to the fraud team. Evidence: reported 71 days after the incident (R4 threshold 30)"; CLM-1001 as CUST-A, "LOW RISK: no R4 signals"; CLM-1002 as CUST-A, "No claim CLM-1002 for the signed-in customer." Add it to a native agent's <code>collaborators</code> when fraud review needs its own agent; the identity travels with the connection, not the conversation.</p>
+<div class="callout say"><b class="t">Key takeaway</b><p>A protocol boundary moves the tools, not the rules. Identity crosses it as a per-user token from a token-exchange connection, the server enforces the same guards, and the same outcome suite proves it.</p></div>
 
-<h2>E6. Generator and evaluator loop (exercise)</h2>
-<p>Starter code for this flow is in the repo; attaching it to the agent and evaluating it is the exercise. The flow drafts a decision letter, grades it against a six-item binary rubric with a separate prompt node, revises once with the grader's feedback, grades again, and hands over to a human after two failures. The loop is unrolled on purpose: in a flow, the number of attempts is fixed at build time.</p>
-{{code:flows/decision_letter_flow.py#L6-L13|python|The rubric (binary criteria, one per line)}}
-<p>Then score every final letter yourself against the same six criteria. The result to look for is a documented example where the grader was wrong, because grader errors are the reason <a href="#evals">judges need calibration</a>.</p>
-<div class="callout say"><b class="t">Key takeaway</b><p>Self-critique by the same model mostly rubber-stamps. A separate grader with binary criteria, calibrated against human labels, is what moves quality.</p></div>
+<h2>E5. Context engineering</h2>
+<p>A tool that returns 600 adjuster notes (about 46 KB) with the one fact that matters at note 312 ("paid food deliveries … business use"). Three agents ask the same question; only the context handling differs.</p>
+<<<bash
+orchestrate tools import -k python -f evals/comparisons/context/adjuster_notes.py
+for v in a b c; do orchestrate agents import -f evals/comparisons/context/notes_agent_$v.yaml; done
+python evals/comparisons/context/run_e5.py 3
+>>>
+<div class="table-wrap"><table>
+<tr><th>Variant</th><th>Found note 312</th><th>Tokens per run</th></tr>
+<tr><td>a. All 600 notes in context</td><td>3/3</td><td>10.6k–12.9k</td></tr>
+<tr><td>b. Platform compaction (<code>compaction_settings</code>, large messages summarised to 800 tokens)</td><td>0/3: the summary kept the routine notes and dropped 312, and the agent said the notes didn't mention it</td><td>1.4k–2.4k</td></tr>
+<tr><td>c. <code>find_adjuster_notes(query, limit)</code></td><td>3/3</td><td>0.8k</td></tr>
+</table></div>
+<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, k=3 per variant.</p>
+{{code:evals/comparisons/context/notes_agent_b.yaml|yaml|evals/comparisons/context/notes_agent_b.yaml · compaction settings}}
+<div class="callout say"><b class="t">Key takeaway</b><p>Compaction is a safety net, not a strategy: a summary decides what matters without knowing the question. Design the tool to take the question, and return only what answers it.</p></div>
+
+<h2>E6. Generator and evaluator for decision letters</h2>
+<p>Every decided claim needs a letter. A model writes good letters most of the time, and "most of the time" is not acceptable for a regulated document. The pattern is a generator and an evaluator: one prompt drafts, a second grades the draft against binary criteria, the drafter revises once with the feedback, and the revision is graded again. Only a letter that passes is returned; anything else goes to a handler, so <strong>a letter that failed the rubric never reaches the customer</strong>.</p>
+<p>The rubric's most important property is that it grades <em>against the source</em>. The outcome is fixed by the assessment's <code>recommended_action</code>, and every reason must come from the assessment's checks. Without that, a grader passes a well-written letter that is simply wrong.</p>
+{{code:flows/decision_letter_flow.py#L14-L28|python|flows/decision_letter_flow.py · the rubric}}
+{{code:flows/decision_letter_flow.py#L99-L116|python|flows/decision_letter_flow.py · revise once, then send or hand off}}
+<<<bash Run three claims through the letters agent
+make import ENV=saas TOOL_BACKEND=https://…    # imports decision_letter_flow and claims_triage_letters
+NW_BACKEND=http://localhost:8800 python scripts/check_letters.py
+>>>
+<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b for the agent and every prompt node, one conversation per claim.</p>
+<div class="table-wrap"><table>
+<tr><th>Claim</th><th>Assessment</th><th>Rubric that only checked form</th><th>Rubric that grades against the assessment</th></tr>
+<tr><td>CLM-1001</td><td>pay £1,550</td><td>Passed; letter sent, correct</td><td>Passed; letter sent, correct (outcome, £1,550, clauses 4.2 and 7.3, review right)</td></tr>
+<tr><td>CLM-1002</td><td>decline</td><td>Passed; letter sent with an invented second reason ("the requested amount exceeds the allowable limit")</td><td>Failed twice; held for a handler</td></tr>
+<tr><td>CLM-1004</td><td>needs approval, £8,000</td><td>Passed; letter sent saying the claim <strong>"is paid the amount of £8,000"</strong></td><td>First draft said "approved and will be paid"; grader failed it on C1 and C2. Held for a handler</td></tr>
+</table></div>
+<p>The first rubric checked that a letter stated an outcome, an amount and clauses, and passed two letters that were wrong. Binding C1 to <code>recommended_action</code> and C4 to the assessment's checks stopped both. The price is letters held back: two of three went to a handler in the final run, which costs handler time but never misleads a customer. Measure the loop on those two rates, wrong letters sent (the target is zero) and good letters held back, and tune the drafter's prompt to lower the second without raising the first.</p>
+<p>Two platform details shaped the flow. A condition whose target is the flow's end fails at runtime on ADK 2.20 SaaS, so the pass branch goes through a small script node. And the flow's output is shown in the chat as well as returned to the agent, which is why the flow itself returns no letter when the rubric fails, rather than relying on the agent to withhold it.</p>
+<div class="callout say"><b class="t">Key takeaway</b><p>An evaluator is only as good as what it compares against. Grade generated documents against the decision they report, return nothing that failed, and track wrong-sent and held-back as separate rates.</p></div>
+
+<div class="callout done"><b class="t">In your project</b><p>Keep the shape: one tool per decision, guards in tool code, errors that say what to do next, and identity from the session or a token-exchange connection. Replace the claim tools with your own decisions. Treat E3 to E6 as optional patterns: add RAG, MCP or a generator–evaluator loop only when a case in your suite needs it, and measure it the same way.</p></div>

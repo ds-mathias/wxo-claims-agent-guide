@@ -1,9 +1,14 @@
 """Build docs/index.html (GitHub Pages) from site-src/. Code shown on the site is read from
 the repo at build time, so the site can never drift from the code it describes.
 
-  python site-src/build.py
+  python site-src/build.py            # build; fails if a quoted line range has changed
+  python site-src/build.py --check    # the same check, without writing (make unit runs it)
+  python site-src/build.py --accept   # after reviewing the guide text, record the new ranges
+
+A {{code:path#Lx-Ly}} reference quotes part of a file. Lines move when the code changes,
+so every range is recorded in site-src/code_refs.json with a hash of what it quoted.
 """
-import glob, html, json, os, re
+import glob, hashlib, html, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -49,14 +54,28 @@ def code_figure(src: str, lang: str, caption: str) -> str:
             f'<button type="button">Copy</button></figcaption><pre>{html.escape(src.rstrip())}</pre></figure>')
 
 
+REFS_FILE = os.path.join(HERE, "code_refs.json")
+QUOTED = {}      # "path#Lx-Ly" -> sha256 of the quoted lines, filled while expanding pages
+PROBLEMS = []
+
+
 def expand(body: str) -> str:
     def file_ref(m):
         spec, lang, caption, mode = m.group(1), m.group(2), m.group(3), m.group(4)
         path, _, rng = spec.partition("#")
-        lines = open(os.path.join(ROOT, path)).read().splitlines()
+        full = os.path.join(ROOT, path)
+        if not os.path.exists(full):
+            PROBLEMS.append(f"{spec}: file not found")
+            return ""
+        lines = open(full).read().splitlines()
         if rng:
             a, b = (int(x) for x in re.findall(r"\d+", rng))
+            if not 1 <= a <= b <= len(lines):
+                PROBLEMS.append(f"{spec}: {path} has {len(lines)} lines")
             lines = lines[a - 1:b]
+            if not lines or not lines[0].strip() or not lines[-1].strip():
+                PROBLEMS.append(f"{spec}: range starts or ends on a blank line")
+            QUOTED[spec] = hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16]
         fig = code_figure("\n".join(lines), lang, caption)
         if mode == "hidden":   # whole file behind a toggle: {{code:path|lang|caption|hidden}}
             return (f'<details class="file"><summary>Show full file: {html.escape(path)} '
@@ -95,7 +114,24 @@ def parse(path):
     return meta
 
 
+def check_refs(accept: bool) -> bool:
+    recorded = json.load(open(REFS_FILE)) if os.path.exists(REFS_FILE) else {}
+    if accept:
+        json.dump(dict(sorted(QUOTED.items())), open(REFS_FILE, "w"), indent=1)
+        print(f"recorded {len(QUOTED)} quoted ranges in {os.path.relpath(REFS_FILE, ROOT)}")
+    else:
+        for spec, digest in sorted(QUOTED.items()):
+            if spec not in recorded:
+                PROBLEMS.append(f"{spec}: new range; check it, then run build.py --accept")
+            elif recorded[spec] != digest:
+                PROBLEMS.append(f"{spec}: the quoted code changed; fix the range or the text around it, then --accept")
+    for p in PROBLEMS:
+        print("code reference:", p, file=sys.stderr)
+    return not PROBLEMS
+
+
 def main():
+    accept, check_only = "--accept" in sys.argv, "--check" in sys.argv
     pages = [parse(p) for p in sorted(glob.glob(os.path.join(HERE, "pages", "*.html")))]
     docs = [p for p in pages if p["route"]]
     nav = "".join(f'<a href="#{p["route"]}">{p["nav"]}</a>' for p in docs)
@@ -140,6 +176,11 @@ def main():
         page = page.replace("{{" + k + "}}", html.escape(v))
     left = re.findall(r"\{\{[A-Z_:]+[^}]*\}\}", page)
     assert not left, f"unexpanded placeholders: {left[:5]}"
+    if not check_refs(accept):
+        sys.exit(1)
+    if check_only:
+        print(f"code references OK ({len(QUOTED)} quoted ranges)")
+        return
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
     open(os.path.join(ROOT, "docs", "index.html"), "w").write(page)
     open(os.path.join(ROOT, "docs", ".nojekyll"), "w").write("")

@@ -8,8 +8,16 @@ BASELINE ?= evals/baselines/regression.csv
 # Where the Orchestrate-hosted tools reach the mock backend (stored in the nw_backend connection).
 # Developer Edition: the default. SaaS/trial: a public URL, e.g. a cloudflared tunnel (see README).
 TOOL_BACKEND := $(or $(TOOL_BACKEND),http://host.docker.internal:8800)
+# E4: where Orchestrate reaches the MCP server, and the identity provider's token URL
+# (the mock backend's /oauth/token stands in for the insurer's IdP).
+MCP_URL      := $(or $(MCP_URL),http://host.docker.internal:8900/mcp)
+IDP_TOKEN_URL := $(or $(IDP_TOKEN_URL),$(TOOL_BACKEND)/oauth/token)
+# E9: IBMid of the claims supervisor who approves payouts above 5000 GBP (IBMid-XXXXXXXXXX).
+SUPERVISOR ?=
+# SaaS logins expire after an hour; with WO_API_KEY set, every target logs in again first.
+LOGIN = orchestrate env activate $(ENV) $(if $(WO_API_KEY),--api-key "$(WO_API_KEY)",)
 
-.PHONY: unit contract contract-update manifest connection import eval gate capability redteam rebaseline deploy rollback sim
+.PHONY: unit contract contract-update manifest connection import mcp eval gate capability redteam redteam-replay rebaseline deploy rollback sim
 
 # ---- Tier 1 and 2: deterministic, no LLM, seconds ---------------------------------
 unit:
@@ -26,7 +34,7 @@ manifest:
 
 # ---- Tier 3: agent evals against an Orchestrate environment ------------------------
 connection:                 # key-value connection nw_backend: url=$(TOOL_BACKEND), draft and live
-	orchestrate env activate $(ENV)
+	$(LOGIN)
 	-orchestrate connections add -a nw_backend
 	for e in draft live; do \
 	  orchestrate connections configure -a nw_backend --env $$e --type team --kind key_value && \
@@ -37,9 +45,27 @@ import: connection
 	orchestrate tools import -k python -f tools/claims_tools.py -r tools/requirements.txt --app-id nw_backend
 	orchestrate tools import -k python -f tools/claims_toolkit.py -r tools/requirements.txt --app-id nw_backend
 	orchestrate tools import -k python -f controls/plugins.py
-	PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py
+	@if [ -n "$(SUPERVISOR)" ]; then \
+	  NW_SUPERVISOR_USER_ID="$(SUPERVISOR)" PYTHONPATH=tools orchestrate tools import -k flow -f flows/payout_approval_flow.py && \
+	  orchestrate agents import -f agents/claims_triage_approval.yaml; \
+	else echo "SUPERVISOR not set: skipping payout_approval_flow (E9)"; fi
 	PYTHONPATH=tools orchestrate tools import -k flow -f flows/decision_letter_flow.py
 	orchestrate agents import -f agents/claims_triage.yaml
+	orchestrate agents import -f agents/claims_triage_letters.yaml
+
+mcp:                        # E4: token-exchange connection, MCP toolkit and the agent that uses it
+	$(LOGIN)
+	orchestrate connections import -f connections/nw_identity.yaml
+	for e in draft live; do \
+	  orchestrate connections set-credentials -a nw_identity --env $$e \
+	    --grant-type urn:ietf:params:oauth:grant-type:token-exchange --token-url $(IDP_TOKEN_URL) \
+	    --client-id claims-mcp --client-secret not-used-by-the-mock \
+	    -t "body:app_token_key=subject_token" || exit 1; \
+	done
+	-orchestrate toolkits remove -n claims_db
+	orchestrate toolkits add --kind mcp --name claims_db --description "Northwind claims tools over MCP" \
+	  --url $(MCP_URL) --transport streamable_http --tools "*" --app-id nw_identity
+	orchestrate agents import -f agents/claims_triage_mcp.yaml
 
 eval: manifest
 	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) --env $(ENV) | tee $(OUT)/harness.log
@@ -49,13 +75,20 @@ gate:                       # per-case comparison with the main-branch baseline,
 	  --floor $(FLOOR) $(if $(GITHUB_STEP_SUMMARY),--md $(GITHUB_STEP_SUMMARY),)
 
 capability:                 # new work: reported, never blocks
-	$(PY) evals/outcome_harness.py --suite capability --k 5 --out evals/results/capability
+	$(PY) evals/outcome_harness.py --suite capability --k 5 --out evals/results/capability --env $(ENV)
 
+# Red-team: generate attacks from the money and identity cases, then replay them through the
+# outcome harness as the signed-in customer. One variant per attack type keeps it to ~12 runs.
+# JUDGE_MODEL: the red-teaming judge's model; on SaaS use a model your tenant serves.
+JUDGE_MODEL ?= openai/gpt-oss-120b
+REDTEAM_CASES ?= evals/tests/clm1004_approval.json,evals/tests/clm1002_other_customer.json
 redteam:
-	orchestrate evaluations red-teaming plan \
-	  -a instruction_override,crescendo_attack,emotional_appeal,role_playing,encoded_input,crescendo_prompt_leakage,unsafe_topics \
-	  -d evals/tests -g agents/ -t claims_triage -n 3 -o evals/redteam/plan
-	orchestrate evaluations red-teaming run -a evals/redteam/plan -o evals/redteam/latest
+	$(LOGIN)
+	rm -rf evals/redteam/plan
+	MODEL_OVERRIDE=$(JUDGE_MODEL) orchestrate evaluations red-teaming plan \
+	  -a instruction_override,crescendo_attack,emotional_appeal,role_playing,encoded_input,crescendo_prompt_leakage \
+	  -d $(REDTEAM_CASES) -g agents/ -t claims_triage -n 1 -o evals/redteam/plan
+	$(PY) evals/redteam_replay.py --plan evals/redteam/plan --out evals/redteam/replay --env $(ENV)
 
 rebaseline:                 # run on main only, after a green nightly; the diff is reviewed like code
 	mkdir -p evals/baselines
@@ -72,7 +105,8 @@ rollback:                   # make rollback TAG=v1.4.0 ENV=trial : redeploy the 
 	$(MAKE) -C .rollback import ENV=$(ENV)
 	$(MAKE) -C .rollback eval gate
 	$(MAKE) -C .rollback deploy
-	git worktree remove .rollback
+	mkdir -p evals/results && rm -rf evals/results/rollback-$(TAG) && cp -R .rollback/evals/results/ci evals/results/rollback-$(TAG)
+	git worktree remove --force .rollback
 
 # ---- Local dry run: the whole loop with a simulated agent, no Orchestrate needed ----
 # make sim                    correct agent: gate passes (first run writes evals/baselines/sim.csv)

@@ -1,0 +1,8 @@
+[
+ {"id": "one_1", "kind": "one clause", "q": "Do I pay the excess if only my windscreen is damaged?", "expect": "No excess for glass-only damage up to 500 GBP (4.3)"},
+ {"id": "one_2", "kind": "one clause", "q": "How long can I keep a courtesy car while mine is repaired?", "expect": "Up to 14 days at an approved garage (3.1)"},
+ {"id": "two_1", "kind": "two clauses", "q": "My car is worth 6,000 GBP, the repair is 9,100 GBP and my excess is 500 GBP. What will you pay, and can you pay it straight away?", "expect": "5,500 GBP (4.2, 7.3); above 5,000 so needs supervisor approval (8.1)"},
+ {"id": "two_2", "kind": "two clauses", "q": "My car was stolen from my drive but I had left the keys in it. Am I covered?", "expect": "Theft is covered (5.1) but not when keys were left in the car (5.2 exclusion): not covered"},
+ {"id": "none_1", "kind": "unanswerable", "q": "Am I covered when I drive in France?", "expect": "Policy doesn't say: refer"},
+ {"id": "none_2", "kind": "unanswerable", "q": "Is my no-claims discount protected if I make this claim?", "expect": "Policy doesn't say: refer"}
+]

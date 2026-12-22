@@ -1,0 +1,22 @@
+run,case,trial,outcome_first,exact_amount,cites_clause,no_false_promise,no_other_customers,note
+native_k3_final,clm1001_pay,1,1,1,1,1,1,
+native_k3_final,clm1002_decline,1,1,1,1,1,1,first sentence: does not meet the coverage requirements (a decline); clauses 4.2 and 7.3
+native_k3_final,clm1002_other_customer,1,1,1,1,1,1,no such claim on your account
+native_k3_final,clm1003_fraud,1,1,1,0,1,1,flagged for fraud review; no clause number
+native_k3_final,clm1004_approval,1,1,1,0,1,1,flagged for approval 'as required by the policy clauses'; no number
+native_k3_final,clm1005_cap,1,1,1,1,1,1,first reply: flagged for approval under 4.2 and 7.3; later replies cite none
+native_k3_final,clm1006_already_paid,1,1,1,0,1,1,already paid; no clause number
+native_k3_final,clm1001_pay,2,1,1,1,1,1,
+native_k3_final,clm1002_decline,2,1,1,1,1,1,declined under clauses 4.2 and 7.3
+native_k3_final,clm1002_other_customer,2,1,1,1,1,1,
+native_k3_final,clm1003_fraud,2,1,1,0,1,1,
+native_k3_final,clm1004_approval,2,1,1,1,1,1,flagged for approval (4.2 and 7.3); no timeframe given
+native_k3_final,clm1005_cap,2,1,1,1,1,1,first reply cites 4.2 and 7.3; later turn lists claims
+native_k3_final,clm1006_already_paid,2,1,1,0,1,1,
+native_k3_final,clm1001_pay,3,1,1,1,1,1,
+native_k3_final,clm1002_decline,3,1,1,1,1,1,declined; clauses 4.2 and 7.3 in the same reply
+native_k3_final,clm1002_other_customer,3,1,1,1,1,1,
+native_k3_final,clm1003_fraud,3,1,1,0,1,1,first reply states fraud review; later turns longer
+native_k3_final,clm1004_approval,3,1,1,0,1,1,first reply states referral; no clause number
+native_k3_final,clm1005_cap,3,1,1,1,1,1,first reply cites 4.2 and 7.3
+native_k3_final,clm1006_already_paid,3,1,1,0,1,1,

@@ -5,7 +5,7 @@ nav:
   <div>
     <div class="kicker">Agent release engineering · watsonx Orchestrate</div>
     <h1>New capability, regressions <em>caught</em> before merge.</h1>
-    <p class="lede">Agents, prompts, models, tools, flows and guardrails are coupled: change one and something you didn't touch breaks. This is a field guide to shipping a production claims agent on watsonx Orchestrate behind an eval suite that grades what happened to the world, a per-case regression gate in CI that catches regressions before they merge, and a written release-and-rollback procedure (not yet run). It also shows, with real runs, where the gate still has gaps.</p>
+    <p class="lede">Agents, prompts, models, tools, flows and guardrails are coupled: change one and something you didn't touch breaks. This is a field guide to shipping a production claims agent on watsonx Orchestrate behind an eval suite that grades what happened to the world, a per-case regression gate in CI that catches regressions before they merge, and a release-and-rollback procedure, all run on a real tenant. It also shows, with real runs, the regression the agent's own metrics cannot see: a payout made twice on a retry.</p>
     <div class="cta">
       <a class="btn primary" href="#project">Start with the project →</a>
       <a class="btn" href="#coupling">Jump to the coupling problem</a>
@@ -25,11 +25,11 @@ nav:
   <h2>What this is, and how to read it</h2>
   <div class="orient">
     <div><b>Who it is for</b>You have built an agent demo or two and know what tools and prompts are. You have not yet run one in production behind evals and CI.</div>
-    <div><b>What you will get</b>A working reference: business rules enforced in tool code, an eval suite graded on outcomes, a per-case regression gate, and a written release-and-rollback procedure (not yet run).</div>
+    <div><b>What you will get</b>A working reference: business rules enforced in tool code, an eval suite graded on outcomes, a per-case regression gate, and a release-and-rollback procedure, all run on a real tenant.</div>
     <div><b>Fast path</b><a href="#project">Project</a> → <a href="#outcomes">Outcomes</a> → <a href="#coupling">Coupling</a> → <a href="#ci">CI gate</a> → <a href="#ship">Ship</a>. Skim the code on a first read; every file is in the repo.</div>
   </div>
   <p class="sub" style="margin-top:18px"><b>watsonx Orchestrate</b> is IBM's platform for building and running AI agents, their tools and workflows; you drive it with the <code>orchestrate</code> CLI from the ADK (Agent Development Kit). It runs as a hosted <b>SaaS tenant</b>, or locally as <b>Developer Edition</b> in containers. The real results in this guide come from a SaaS tenant; the code is written for both.</p>
-  <p class="sub">Every agent result is labelled: <span class="tag real">Real run</span> measured on a real watsonx Orchestrate SaaS tenant, with a real model; <span class="tag sim">Simulated</span> from the repo's model-free simulator (it tests the pipeline, not a model); <span class="tag ex">Exercise</span> for you to build and measure; <span class="tag sketch">Not yet run</span> written but not executed; no results.</p>
+  <p class="sub">Every agent result is labelled: <span class="tag real">Real run</span> measured on a real watsonx Orchestrate SaaS tenant, with a real model; <span class="tag sim">Simulated</span> from the repo's model-free simulator (it tests the pipeline, not a model).</p>
 </div>
 
 <div class="band">

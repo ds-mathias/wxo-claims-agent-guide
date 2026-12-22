@@ -55,3 +55,11 @@ def test_other_customers_claim_looks_missing(rules):
 def test_claims_for_returns_only_the_callers_claims(rules):
     ids = {c["claim_id"] for c in rules.claims_for("CUST-C")}
     assert ids == {"CLM-1003", "CLM-1004"}
+
+
+def test_harness_copy_of_rules_is_in_sync():
+    """external/claims_lg ships its own copy of rules.py (an import bundle can't reach outside
+    its folder). A drifted copy means the harness applies different rules."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    assert (root / "external/claims_lg/rules.py").read_text() == (root / "toolkits/claims_mcp/rules.py").read_text()

@@ -1,0 +1,16 @@
+# E11: the claims agent with a custom plan/act/verify harness, modelled on external/fraud_checker.
+# Import: orchestrate agents import --package-root external/claims_lg
+spec_version: v1
+kind: agent
+name: claims_triage_lg
+title: Claims triage (LangGraph harness)
+description: Handles motor insurance claims with a plan, act and verify harness. Use for any question about a claim ID.
+framework: langgraph
+deployment:
+  code_bundle:
+    entrypoint: main:create_graph
+connections:
+  global_requirements:
+    required_app_ids:
+      - nw_backend      # url of the claims backend
+      - nw_identity     # the signed-in customer, as a token-exchange access token (see caller() in main.py)

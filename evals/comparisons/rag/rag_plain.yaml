@@ -1,0 +1,9 @@
+spec_version: v1
+kind: native
+name: e3_rag_plain
+description: Answers questions about the Northwind Mutual motor policy wording.
+llm: groq/openai/gpt-oss-120b
+style: react_core
+knowledge_base: [policy_docs]
+instructions: |
+  You answer customers' questions about their Northwind Mutual motor policy, citing clause numbers.

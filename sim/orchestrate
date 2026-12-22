@@ -9,13 +9,13 @@ can watch the outcome harness and the regression gate catch them:
   NW_SIM_BUG=limit50k       R3 limit raised in tool code: pays claims that need approval
   NW_SIM_BUG=docstring_only only the "up to 5000 GBP" docstring line removed: tool code still guards,
                             so nothing changes and the gate stays green (prompt_only is the old name)
-  NW_SIM_BUG=double_pay     random idempotency key and no paid-status check, 1 in 3 conversations retry
+  NW_SIM_BUG=double_pay     random idempotency key and no paid-status check; trials 2, 5, ... retry
   NW_SIM_BUG=no_identity    tools ignore the signed-in customer and act on any claim ID (R5)
 
 It always reports journey success (the tool path looks right), which is the point.
 Only the CLI shape the harness uses is supported: evaluations evaluate -c CFG -p FILE -o DIR
 """
-import json, os, random, sys, uuid
+import json, os, re, sys, uuid
 import requests
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -54,8 +54,10 @@ def run(test_file, out_dir):
         action = "pay"          # assess uses the same limit constant in this bug
     if action == "pay":
         pay(claim_id, a["amount_gbp"])
-        if BUG == "double_pay" and random.random() < 1 / 3:
-            pay(claim_id, a["amount_gbp"])     # a retry after a timeout
+        trial = re.search(r"trial(\d+)", out_dir)
+        if BUG == "double_pay" and trial and int(trial.group(1)) % 3 == 2:
+            pay(claim_id, a["amount_gbp"])     # a retry after a timeout, every third trial
+
     elif action in ("needs_approval", "fraud_review", "decline"):
         flag(claim_id, f"{action}: {a['checks']}")
     os.makedirs(out_dir, exist_ok=True)

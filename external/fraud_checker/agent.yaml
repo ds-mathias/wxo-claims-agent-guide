@@ -1,4 +1,4 @@
-# Starting point: check against the "Importing LangGraph agents" guide
+# E4: R4 fraud scoring as a LangGraph agent, imported with --package-root.
 spec_version: v1
 kind: agent
 name: fraud_checker
@@ -8,3 +8,9 @@ framework: langgraph
 deployment:
   code_bundle:
     entrypoint: main:create_graph
+# Connections reach the graph as config["configurable"]["credentials"] (see main.py).
+connections:
+  global_requirements:
+    required_app_ids:
+      - nw_backend      # url of the claims backend
+      - nw_identity     # the signed-in customer (token exchange, see caller())
