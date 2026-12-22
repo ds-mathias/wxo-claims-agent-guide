@@ -1,8 +1,7 @@
-"""E6: run the decision-letter flow for three claims; print whether each letter passed the
+"""Run the decision-letter flow for three claims; print whether each letter passed the
 rubric, the letter the customer received (none if it went to a handler), and the backend state.
 
-Prereqs: make import (tools and flows), then
-  orchestrate agents import -f experiments/e6_letters/letters_agent.yaml
+Prereqs: make import (imports decision_letter_flow and claims_triage_letters).
 Run from the repo root with NW_BACKEND pointing at the backend the tools use.
 """
 import json, os, re, sys, time

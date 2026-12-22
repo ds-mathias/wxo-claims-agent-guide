@@ -30,8 +30,8 @@ Run `make unit contract sim` before every commit; all three need only Python.
 - `evals/expected_outcomes.yaml`: the end state every case must reach. `evals/tests/`: the
   conversations. `evals/baselines/`: the committed baseline.
 - `backend/`: mock claims system and mock identity provider. `sim/`: simulated agent.
-- `experiments/`: measured comparisons behind design decisions; never imported by `make import`.
-  `scripts/approve_payout.py`: answers a waiting approval as the supervisor.
+- `evals/comparisons/`: measured comparisons behind design decisions; never imported by
+  `make import`. `scripts/`: `approve_payout.py` (supervisor decision), `check_letters.py`.
 - `docs/specs/`: one spec per feature. `site-src/`: the guide (`python site-src/build.py`
   writes `docs/index.html`).
 

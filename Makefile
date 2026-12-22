@@ -51,6 +51,7 @@ import: connection
 	else echo "SUPERVISOR not set: skipping payout_approval_flow (E9)"; fi
 	PYTHONPATH=tools orchestrate tools import -k flow -f flows/decision_letter_flow.py
 	orchestrate agents import -f agents/claims_triage.yaml
+	orchestrate agents import -f agents/claims_triage_letters.yaml
 
 mcp:                        # E4: token-exchange connection, MCP toolkit and the agent that uses it
 	$(LOGIN)

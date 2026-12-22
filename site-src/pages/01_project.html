@@ -21,7 +21,7 @@ lede: A claims agent for a fictional UK motor insurer, built so that every later
 <tr><td>E3</td><td>RAG over policy wording</td><td>No: a variant agent with a knowledge base</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E4</td><td>MCP toolkit with per-user identity (token exchange), and a LangGraph fraud checker</td><td>No: <code>claims_triage_mcp</code>, an alternative build of the same agent</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E5</td><td>Context engineering</td><td>No: three variant agents</td><td><span class="tag real">Real run</span></td></tr>
-<tr><td>E6</td><td>Generator and evaluator loop for decision letters</td><td>No: <code>claims_triage_letters</code></td><td><span class="tag real">Real run</span></td></tr>
+<tr><td>E6</td><td>Generator and evaluator loop for decision letters</td><td>Yes: <code>claims_triage_letters</code>, the shipped agent with decision letters</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E7</td><td>An eval suite and pass^k</td><td>Yes</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E8</td><td>Outcome grading against the backend</td><td>Yes</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E9</td><td>Guardrails, human approval, red-team</td><td>Plugins yes; approval flow in <code>claims_triage_approval</code> once a supervisor is named; platform controls attach per tenant</td><td><span class="tag real">Real run</span></td></tr>
@@ -99,7 +99,7 @@ make gate
 <tr><td>policy_docs</td><td>Knowledge base of policy wording</td><td>E3</td><td>No (E3 variant)</td></tr>
 <tr><td>claims_db</td><td>MCP toolkit exposing the same tools, scoped by a token-exchange connection (<code>nw_identity</code>)</td><td>E4</td><td>No (used by <code>claims_triage_mcp</code>)</td></tr>
 <tr><td>fraud_checker</td><td>LangGraph agent that scores fraud risk for the signed-in customer's claim</td><td>E4</td><td>No (a collaborator to add)</td></tr>
-<tr><td>decision_letter_flow</td><td>Generator and evaluator loop</td><td>E6</td><td>No (used by <code>claims_triage_letters</code>)</td></tr>
+<tr><td>decision_letter_flow</td><td>Generator and evaluator loop</td><td>E6</td><td>Yes (used by <code>claims_triage_letters</code>)</td></tr>
 <tr><td>payout_approval_flow</td><td>Human approval for R3, assigned to a named supervisor</td><td>E9</td><td>Yes, in <code>claims_triage_approval</code></td></tr>
 <tr><td>claims_triage_lg</td><td>Same agent with a custom plan/act/verify harness</td><td>E11</td><td>No (the comparison)</td></tr>
 </table></div>
@@ -110,17 +110,17 @@ backend/            FastAPI mock + seed.json
 tools/              Python tools (E1 thin, E2 consolidated)
 toolkits/           MCP server + rules.py (no ADK imports, shared)
 flows/              intake, decision letter, payout approval
-agents/             claims_triage.yaml (the shipped version)
+agents/             claims_triage.yaml (shipped), with letters, with approval, over MCP
 controls/           guardrail plugins (E9)
 external/           LangGraph fraud checker and harness (E4, E11)
 connections/        backend URL and identity connections
 knowledge/          policy wording for RAG (E3)
-experiments/        measured comparisons behind the design (E3, E5, E6)
-scripts/            approve_payout.py: answer an approval as the supervisor
+scripts/            approve_payout.py (supervisor decision), check_letters.py (E6)
 docs/               the built guide, specs/ (feature specs)
 evals/
   tests/            regression suite, one JSON per case
   capability/       new-capability cases (never block a merge)
+  comparisons/      measured comparisons behind the design: rag/ (E3), context/ (E5)
   expected_outcomes.yaml   end-state contract per case
   outcome_harness.py       pass^k, reset per trial, grades /state
   compare_baseline.py      per-case regression gate

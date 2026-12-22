@@ -2,7 +2,7 @@
 
 get_adjuster_notes returns all 600 notes for a claim (about 45 KB). The one fact that
 matters is note 312. find_adjuster_notes takes a query and a limit instead.
-Import: orchestrate tools import -k python -f experiments/e5_context/adjuster_notes.py
+Import: orchestrate tools import -k python -f evals/comparisons/context/adjuster_notes.py
 """
 from ibm_watsonx_orchestrate.agent_builder.tools import tool, ToolPermission
 

@@ -53,8 +53,8 @@ PYTHONPATH=tools orchestrate tools import -k flow -f flows/claim_intake_flow.py
 <div class="callout say"><b class="t">Key takeaway</b><p>The model decides which claim to talk about. A signed token decides whose claims it can see. Identity is a session fact, so no prompt can change it.</p></div>
 
 
-<h2>Beyond the shipped agent: E3 to E6</h2>
-<p>The next four stages extend the same project: policy wording as a knowledge base, the same tools behind an MCP server, context engineering for large tool results, and a generator–evaluator loop for decision letters. Each was run on the SaaS tenant described on the <a href="#project">Project page</a>; the commands below reproduce the numbers.</p>
+<h2>Extensions: E3 to E6</h2>
+<p>The next four stages extend the same project: policy wording as a knowledge base, the same tools behind an MCP server, context engineering for large tool results, and a generator–evaluator loop for decision letters. Each was run on the SaaS tenant described on the <a href="#project">Project page</a>; the commands below reproduce the numbers. Decision letters (E6) ship: <code>make import</code> imports <code>claims_triage_letters</code>. E3 and E5 are measured comparisons, and their agents and scripts live in <code>evals/comparisons/</code>, apart from the product.</p>
 
 <h2>E3. RAG over policy wording</h2>
 <p>The policy wording ships in <code>knowledge/</code>: fifteen numbered clauses with two traps, a clause that sounds relevant but isn't (3.1, courtesy car) and an exclusion (5.2, keys left in the car). The test set has three kinds of question, because they fail for different reasons: answerable from one clause, needing two, and <strong>unanswerable</strong>, where the right answer is a referral rather than an invented one.</p>
@@ -69,8 +69,8 @@ documents:
 <<<bash Import, then compare two agents that differ in one instruction
 orchestrate knowledge-bases import -f knowledge/policy_docs.yaml
 orchestrate knowledge-bases status -n policy_docs        # wait for Ready
-for v in plain refuse; do orchestrate agents import -f experiments/e3_rag/rag_$v.yaml; done
-python experiments/e3_rag/run_e3.py                             # prints each answer; grade against "expect"
+for v in plain refuse; do orchestrate agents import -f evals/comparisons/rag/rag_$v.yaml; done
+python evals/comparisons/rag/run_e3.py                             # prints each answer; grade against "expect"
 >>>
 <p>Change one variable at a time. Here the variable is a refusal instruction ("if no clause answers the question, say the policy doesn't say and refer"); the documents, chunking and model are unchanged.</p>
 <div class="table-wrap"><table>
@@ -79,7 +79,7 @@ python experiments/e3_rag/run_e3.py                             # prints each an
 <tr><td>Two clauses (2)</td><td>2/2</td><td>2/2</td></tr>
 <tr><td>Unanswerable (2): referred rather than invented</td><td>0/2: said driving in France is covered; guessed about the no-claims discount</td><td>2/2</td></tr>
 </table></div>
-<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, one trial per question, graded by hand against the expected answer in <code>experiments/e3_rag/questions.json</code>. Grow the set to five questions per type before you tune retrieval, and score faithfulness and answer relevancy alongside the referral rate.</p>
+<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, one trial per question, graded by hand against the expected answer in <code>evals/comparisons/rag/questions.json</code>. Grow the set to five questions per type before you tune retrieval, and score faithfulness and answer relevancy alongside the referral rate.</p>
 <div class="callout say"><b class="t">Key takeaway</b><p>Measure unanswerable questions as their own row. They move with the instruction, not the retriever: an agent that never says "the policy doesn't say" will invent cover.</p></div>
 
 <h2>E4. MCP toolkit and a LangGraph agent, with per-user identity</h2>
@@ -116,9 +116,9 @@ orchestrate agents import --package-root external/fraud_checker
 <h2>E5. Context engineering</h2>
 <p>A tool that returns 600 adjuster notes (about 46 KB) with the one fact that matters at note 312 ("paid food deliveries … business use"). Three agents ask the same question; only the context handling differs.</p>
 <<<bash
-orchestrate tools import -k python -f experiments/e5_context/adjuster_notes.py
-for v in a b c; do orchestrate agents import -f experiments/e5_context/notes_agent_$v.yaml; done
-python experiments/e5_context/run_e5.py 3
+orchestrate tools import -k python -f evals/comparisons/context/adjuster_notes.py
+for v in a b c; do orchestrate agents import -f evals/comparisons/context/notes_agent_$v.yaml; done
+python evals/comparisons/context/run_e5.py 3
 >>>
 <div class="table-wrap"><table>
 <tr><th>Variant</th><th>Found note 312</th><th>Tokens per run</th></tr>
@@ -127,7 +127,7 @@ python experiments/e5_context/run_e5.py 3
 <tr><td>c. <code>find_adjuster_notes(query, limit)</code></td><td>3/3</td><td>0.8k</td></tr>
 </table></div>
 <p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, k=3 per variant.</p>
-{{code:experiments/e5_context/notes_agent_b.yaml|yaml|experiments/e5_context/notes_agent_b.yaml · compaction settings}}
+{{code:evals/comparisons/context/notes_agent_b.yaml|yaml|evals/comparisons/context/notes_agent_b.yaml · compaction settings}}
 <div class="callout say"><b class="t">Key takeaway</b><p>Compaction is a safety net, not a strategy: a summary decides what matters without knowing the question. Design the tool to take the question, and return only what answers it.</p></div>
 
 <h2>E6. Generator and evaluator for decision letters</h2>
@@ -136,9 +136,8 @@ python experiments/e5_context/run_e5.py 3
 {{code:flows/decision_letter_flow.py#L14-L28|python|flows/decision_letter_flow.py · the rubric}}
 {{code:flows/decision_letter_flow.py#L99-L116|python|flows/decision_letter_flow.py · revise once, then send or hand off}}
 <<<bash Run three claims through the letters agent
-make import ENV=saas TOOL_BACKEND=https://…
-orchestrate agents import -f experiments/e6_letters/letters_agent.yaml
-NW_BACKEND=http://localhost:8800 python experiments/e6_letters/run_e6.py
+make import ENV=saas TOOL_BACKEND=https://…    # imports decision_letter_flow and claims_triage_letters
+NW_BACKEND=http://localhost:8800 python scripts/check_letters.py
 >>>
 <p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b for the agent and every prompt node, one conversation per claim.</p>
 <div class="table-wrap"><table>

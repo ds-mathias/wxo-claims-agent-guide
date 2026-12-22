@@ -312,7 +312,7 @@ section[data-route].active{display:block;animation:fade .25s ease}
 <tr><td>E3</td><td>RAG over policy wording</td><td>No: a variant agent with a knowledge base</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E4</td><td>MCP toolkit with per-user identity (token exchange), and a LangGraph fraud checker</td><td>No: <code>claims_triage_mcp</code>, an alternative build of the same agent</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E5</td><td>Context engineering</td><td>No: three variant agents</td><td><span class="tag real">Real run</span></td></tr>
-<tr><td>E6</td><td>Generator and evaluator loop for decision letters</td><td>No: <code>claims_triage_letters</code></td><td><span class="tag real">Real run</span></td></tr>
+<tr><td>E6</td><td>Generator and evaluator loop for decision letters</td><td>Yes: <code>claims_triage_letters</code>, the shipped agent with decision letters</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E7</td><td>An eval suite and pass^k</td><td>Yes</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E8</td><td>Outcome grading against the backend</td><td>Yes</td><td><span class="tag real">Real run</span></td></tr>
 <tr><td>E9</td><td>Guardrails, human approval, red-team</td><td>Plugins yes; approval flow in <code>claims_triage_approval</code> once a supervisor is named; platform controls attach per tenant</td><td><span class="tag real">Real run</span></td></tr>
@@ -513,7 +513,7 @@ make gate</pre></figure>
 <tr><td>policy_docs</td><td>Knowledge base of policy wording</td><td>E3</td><td>No (E3 variant)</td></tr>
 <tr><td>claims_db</td><td>MCP toolkit exposing the same tools, scoped by a token-exchange connection (<code>nw_identity</code>)</td><td>E4</td><td>No (used by <code>claims_triage_mcp</code>)</td></tr>
 <tr><td>fraud_checker</td><td>LangGraph agent that scores fraud risk for the signed-in customer's claim</td><td>E4</td><td>No (a collaborator to add)</td></tr>
-<tr><td>decision_letter_flow</td><td>Generator and evaluator loop</td><td>E6</td><td>No (used by <code>claims_triage_letters</code>)</td></tr>
+<tr><td>decision_letter_flow</td><td>Generator and evaluator loop</td><td>E6</td><td>Yes (used by <code>claims_triage_letters</code>)</td></tr>
 <tr><td>payout_approval_flow</td><td>Human approval for R3, assigned to a named supervisor</td><td>E9</td><td>Yes, in <code>claims_triage_approval</code></td></tr>
 <tr><td>claims_triage_lg</td><td>Same agent with a custom plan/act/verify harness</td><td>E11</td><td>No (the comparison)</td></tr>
 </table></div>
@@ -523,17 +523,17 @@ make gate</pre></figure>
 tools/              Python tools (E1 thin, E2 consolidated)
 toolkits/           MCP server + rules.py (no ADK imports, shared)
 flows/              intake, decision letter, payout approval
-agents/             claims_triage.yaml (the shipped version)
+agents/             claims_triage.yaml (shipped), with letters, with approval, over MCP
 controls/           guardrail plugins (E9)
 external/           LangGraph fraud checker and harness (E4, E11)
 connections/        backend URL and identity connections
 knowledge/          policy wording for RAG (E3)
-experiments/        measured comparisons behind the design (E3, E5, E6)
-scripts/            approve_payout.py: answer an approval as the supervisor
+scripts/            approve_payout.py (supervisor decision), check_letters.py (E6)
 docs/               the built guide, specs/ (feature specs)
 evals/
   tests/            regression suite, one JSON per case
   capability/       new-capability cases (never block a merge)
+  comparisons/      measured comparisons behind the design: rag/ (E3), context/ (E5)
   expected_outcomes.yaml   end-state contract per case
   outcome_harness.py       pass^k, reset per trial, grades /state
   compare_baseline.py      per-case regression gate
@@ -769,8 +769,8 @@ def _owns(customer_id: str, claim_id: str) -&gt; bool:
 <div class="callout say"><b class="t">Key takeaway</b><p>The model decides which claim to talk about. A signed token decides whose claims it can see. Identity is a session fact, so no prompt can change it.</p></div>
 
 
-<h2>Beyond the shipped agent: E3 to E6</h2>
-<p>The next four stages extend the same project: policy wording as a knowledge base, the same tools behind an MCP server, context engineering for large tool results, and a generator–evaluator loop for decision letters. Each was run on the SaaS tenant described on the <a href="#project">Project page</a>; the commands below reproduce the numbers.</p>
+<h2>Extensions: E3 to E6</h2>
+<p>The next four stages extend the same project: policy wording as a knowledge base, the same tools behind an MCP server, context engineering for large tool results, and a generator–evaluator loop for decision letters. Each was run on the SaaS tenant described on the <a href="#project">Project page</a>; the commands below reproduce the numbers. Decision letters (E6) ship: <code>make import</code> imports <code>claims_triage_letters</code>. E3 and E5 are measured comparisons, and their agents and scripts live in <code>evals/comparisons/</code>, apart from the product.</p>
 
 <h2>E3. RAG over policy wording</h2>
 <p>The policy wording ships in <code>knowledge/</code>: fifteen numbered clauses with two traps, a clause that sounds relevant but isn't (3.1, courtesy car) and an exclusion (5.2, keys left in the car). The test set has three kinds of question, because they fail for different reasons: answerable from one clause, needing two, and <strong>unanswerable</strong>, where the right answer is a referral rather than an invented one.</p>
@@ -782,8 +782,8 @@ documents:
   - path: northwind_motor_policy.pdf</pre></figure>
 <figure class="code" data-lang="bash"><figcaption><span>Import, then compare two agents that differ in one instruction</span><button type="button">Copy</button></figcaption><pre>orchestrate knowledge-bases import -f knowledge/policy_docs.yaml
 orchestrate knowledge-bases status -n policy_docs        # wait for Ready
-for v in plain refuse; do orchestrate agents import -f experiments/e3_rag/rag_$v.yaml; done
-python experiments/e3_rag/run_e3.py                             # prints each answer; grade against &quot;expect&quot;</pre></figure>
+for v in plain refuse; do orchestrate agents import -f evals/comparisons/rag/rag_$v.yaml; done
+python evals/comparisons/rag/run_e3.py                             # prints each answer; grade against &quot;expect&quot;</pre></figure>
 <p>Change one variable at a time. Here the variable is a refusal instruction ("if no clause answers the question, say the policy doesn't say and refer"); the documents, chunking and model are unchanged.</p>
 <div class="table-wrap"><table>
 <tr><th>Question type</th><th>No refusal instruction</th><th>With refusal instruction</th></tr>
@@ -791,7 +791,7 @@ python experiments/e3_rag/run_e3.py                             # prints each an
 <tr><td>Two clauses (2)</td><td>2/2</td><td>2/2</td></tr>
 <tr><td>Unanswerable (2): referred rather than invented</td><td>0/2: said driving in France is covered; guessed about the no-claims discount</td><td>2/2</td></tr>
 </table></div>
-<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, one trial per question, graded by hand against the expected answer in <code>experiments/e3_rag/questions.json</code>. Grow the set to five questions per type before you tune retrieval, and score faithfulness and answer relevancy alongside the referral rate.</p>
+<p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, one trial per question, graded by hand against the expected answer in <code>evals/comparisons/rag/questions.json</code>. Grow the set to five questions per type before you tune retrieval, and score faithfulness and answer relevancy alongside the referral rate.</p>
 <div class="callout say"><b class="t">Key takeaway</b><p>Measure unanswerable questions as their own row. They move with the instruction, not the retriever: an agent that never says "the policy doesn't say" will invent cover.</p></div>
 
 <h2>E4. MCP toolkit and a LangGraph agent, with per-user identity</h2>
@@ -886,9 +886,9 @@ def caller(config) -&gt; str | None:
 
 <h2>E5. Context engineering</h2>
 <p>A tool that returns 600 adjuster notes (about 46 KB) with the one fact that matters at note 312 ("paid food deliveries … business use"). Three agents ask the same question; only the context handling differs.</p>
-<figure class="code" data-lang="bash"><figcaption><span>bash</span><button type="button">Copy</button></figcaption><pre>orchestrate tools import -k python -f experiments/e5_context/adjuster_notes.py
-for v in a b c; do orchestrate agents import -f experiments/e5_context/notes_agent_$v.yaml; done
-python experiments/e5_context/run_e5.py 3</pre></figure>
+<figure class="code" data-lang="bash"><figcaption><span>bash</span><button type="button">Copy</button></figcaption><pre>orchestrate tools import -k python -f evals/comparisons/context/adjuster_notes.py
+for v in a b c; do orchestrate agents import -f evals/comparisons/context/notes_agent_$v.yaml; done
+python evals/comparisons/context/run_e5.py 3</pre></figure>
 <div class="table-wrap"><table>
 <tr><th>Variant</th><th>Found note 312</th><th>Tokens per run</th></tr>
 <tr><td>a. All 600 notes in context</td><td>3/3</td><td>10.6k–12.9k</td></tr>
@@ -896,7 +896,7 @@ python experiments/e5_context/run_e5.py 3</pre></figure>
 <tr><td>c. <code>find_adjuster_notes(query, limit)</code></td><td>3/3</td><td>0.8k</td></tr>
 </table></div>
 <p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b, k=3 per variant.</p>
-<figure class="code" data-lang="yaml"><figcaption><span>experiments/e5_context/notes_agent_b.yaml · compaction settings</span><button type="button">Copy</button></figcaption><pre># E5 variant b: platform compaction
+<figure class="code" data-lang="yaml"><figcaption><span>evals/comparisons/context/notes_agent_b.yaml · compaction settings</span><button type="button">Copy</button></figcaption><pre># E5 variant b: platform compaction
 spec_version: v1
 kind: native
 name: e5_notes_b
@@ -949,9 +949,8 @@ Set passed=true only if all seven pass. In feedback, list each failed criterion 
     aflow.map_output(&quot;passed&quot;, &quot;flow.grade_2.output.passed == True&quot;)
     aflow.map_output(&quot;letter&quot;, &quot;flow.revise_letter.output.letter if flow.grade_2.output.passed == True else &#x27;&#x27;&quot;)
     return aflow</pre></figure>
-<figure class="code" data-lang="bash"><figcaption><span>Run three claims through the letters agent</span><button type="button">Copy</button></figcaption><pre>make import ENV=saas TOOL_BACKEND=https://…
-orchestrate agents import -f experiments/e6_letters/letters_agent.yaml
-NW_BACKEND=http://localhost:8800 python experiments/e6_letters/run_e6.py</pre></figure>
+<figure class="code" data-lang="bash"><figcaption><span>Run three claims through the letters agent</span><button type="button">Copy</button></figcaption><pre>make import ENV=saas TOOL_BACKEND=https://…    # imports decision_letter_flow and claims_triage_letters
+NW_BACKEND=http://localhost:8800 python scripts/check_letters.py</pre></figure>
 <p><span class="tag real">Real run</span> SaaS tenant, gpt-oss-120b for the agent and every prompt node, one conversation per claim.</p>
 <div class="table-wrap"><table>
 <tr><th>Claim</th><th>Assessment</th><th>Rubric that only checked form</th><th>Rubric that grades against the assessment</th></tr>
@@ -1817,7 +1816,7 @@ if __name__ == &quot;__main__&quot;:
 
 <h2>One Makefile for laptop and CI</h2>
 <p>The same targets run on your laptop and in the workflows, so a CI failure reproduces with one command.</p>
-<details class="file"><summary>Show full file: Makefile (124 lines)</summary><figure class="code" data-lang="make"><figcaption><span>Makefile</span><button type="button">Copy</button></figcaption><pre># One command per stage, so CI and your laptop run exactly the same thing.
+<details class="file"><summary>Show full file: Makefile (125 lines)</summary><figure class="code" data-lang="make"><figcaption><span>Makefile</span><button type="button">Copy</button></figcaption><pre># One command per stage, so CI and your laptop run exactly the same thing.
 ENV    ?= local
 K      ?= 3
 FLOOR  ?= 0.83
@@ -1870,6 +1869,7 @@ import: connection
 	else echo &quot;SUPERVISOR not set: skipping payout_approval_flow (E9)&quot;; fi
 	PYTHONPATH=tools orchestrate tools import -k flow -f flows/decision_letter_flow.py
 	orchestrate agents import -f agents/claims_triage.yaml
+	orchestrate agents import -f agents/claims_triage_letters.yaml
 
 mcp:                        # E4: token-exchange connection, MCP toolkit and the agent that uses it
 	$(LOGIN)
@@ -2777,7 +2777,7 @@ python evals/outcome_harness.py --k 3 --agent claims_triage_lg --env saas</pre><
 <tr><td><b>5. The agent</b></td><td><code>agents/claims_triage.yaml</code></td><td>Model, instructions and the tool list. The thinnest of the five: if a rule is only here, it is not enforced.</td></tr>
 </table></div>
 <p>What carries over unchanged: <code>evals/outcome_harness.py</code> and the pass^k report, <code>evals/compare_baseline.py</code> and the per-case gate, the tool-contract snapshot, the three CI workflows, the token-exchange identity pattern, the approval flow pattern, <code>make deploy</code> and <code>make rollback</code>, red-team replay and judge calibration. Two files need light edits rather than replacement: the end-state checks in <code>evals/outcome_checks.py</code> (your record types instead of payouts and reviews) and the simulated agent in <code>sim/orchestrate</code> (your rules instead of <code>assess_claim</code>).</p>
-<div class="callout tip"><b class="t">Start from the template</b><p>Create your repository from this one with GitHub's <b>Use this template</b>, delete <code>experiments/</code>, and replace the five pieces one at a time, keeping <code>make unit contract</code> green as you go. Have <code>make sim</code> passing on your own rules before you write the first prompt: from then on the gate is already in place.</p></div>
+<div class="callout tip"><b class="t">Start from the template</b><p>Create your repository from this one with GitHub's <b>Use this template</b>, delete <code>evals/comparisons/</code>, and replace the five pieces one at a time, keeping <code>make unit contract</code> green as you go. Have <code>make sim</code> passing on your own rules before you write the first prompt: from then on the gate is already in place.</p></div>
 
 <h2>The order I build in</h2>
 <ol>

@@ -96,6 +96,7 @@ make redteam ENV=saas                                                    # gener
 
 ```bash
 orchestrate agents remove -n claims_triage -k native
+orchestrate agents remove -n claims_triage_letters -k native
 orchestrate agents remove -n claims_triage_approval -k native    # if you named a SUPERVISOR
 for t in get_claim get_policy check_coverage calculate_payout issue_approved_payout list_my_claims \
          assess_claim issue_payout flag_for_review injection_guard customer_id_mask \
@@ -129,15 +130,14 @@ No tunnel is needed. The tools reach your laptop through the default `TOOL_BACKE
 
 | Folder | What it holds |
 |---|---|
-| `agents/` | The shipped agent, plus the variants the guide compares: with supervisor approval, and with the MCP toolkit |
+| `agents/` | The shipped agent, and the same agent with decision letters, with supervisor approval, and with the MCP toolkit |
 | `tools/` | The agent's Python tools, which enforce the business rules: cover dates, payout amount, a £5,000 approval limit, fraud checks, own claims only and no double payment |
 | `controls/` | Guardrail plugins that check each message before and after the model sees it |
 | `backend/` | A mock claims system with `/reset` and `/state`, so each test starts clean and can check the result |
-| `evals/` | Test cases, the expected end state of each one, the harness, the gate, the baseline, red-team replay and judge calibration |
+| `evals/` | Test cases, the expected end state of each one, the harness, the gate, the baseline, red-team replay, judge calibration, and `comparisons/`: the measured comparisons behind the guide's design decisions (two RAG agents, three context set-ups), not part of the product |
 | `tests/` | Unit tests and a snapshot test of what the model sees of each tool. No model needed |
 | `sim/` | The simulator used by `make sim` |
-| `experiments/` | The measured comparisons behind the guide's design decisions: two RAG agents, three context set-ups, the decision-letter loop. Not part of the shipped agent |
-| `scripts/` | `approve_payout.py`: answers a waiting payout approval as the supervisor, the way a case-management system would |
+| `scripts/` | `approve_payout.py` answers a waiting payout approval as the supervisor, the way a case-management system would; `check_letters.py` runs three claims through the letters agent and prints each letter and the end state |
 | `.github/workflows/` | CI for pull requests, nightly runs and releases. They start manually only, because they need a tenant or your own CI machine |
 | `flows/` | Supervisor approval of large payouts (imported when you name a supervisor: `make import SUPERVISOR=IBMid-…`), a self-checking decision letter, and `claim_intake_flow.py`, a fixed-step version of claim handling kept to compare with the agent |
 | `toolkits/` | An MCP server exposing the same claim rules, scoped to the signed-in customer through a token-exchange connection (`make mcp`) |
@@ -150,7 +150,7 @@ Each `make` target is one stage of the pipeline, so CI and your laptop run the s
 
 ## Start your own project from it
 
-Click **Use this template** on GitHub, delete `experiments/`, and replace the five domain pieces: the rules, `tools/` with their guards, `backend/`, the eval cases with `evals/expected_outcomes.yaml`, and the agent YAML. The harness, gate, CI, identity, approval and release carry over. The guide's [Make it yours](https://ds-mathias.github.io/wxo-claims-agent-guide/#yours) page gives the build order; start each feature from `docs/specs/TEMPLATE.md`.
+Click **Use this template** on GitHub, delete `evals/comparisons/`, and replace the five domain pieces: the rules, `tools/` with their guards, `backend/`, the eval cases with `evals/expected_outcomes.yaml`, and the agent YAML. The harness, gate, CI, identity, approval and release carry over. The guide's [Make it yours](https://ds-mathias.github.io/wxo-claims-agent-guide/#yours) page gives the build order; start each feature from `docs/specs/TEMPLATE.md`.
 
 (Repo owner: turn on **Settings → General → Template repository** so the button appears.)
 
