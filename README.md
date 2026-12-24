@@ -162,4 +162,8 @@ Tested with ADK 2.20 and evaluation framework 1.6.7 (December 2026). The install
 
 `docs/` is the GitHub Pages site, built with `python site-src/build.py`. The code shown on the site is read from this repo at build time, and every quoted line range is recorded with a hash: if the code moves, `make unit` fails until the range is fixed and accepted with `python site-src/build.py --accept`.
 
+## Licence
+
+MIT: see [LICENSE](LICENSE). Use it as the starting point for your own project.
+
 Independent learning project. Not affiliated with or endorsed by IBM.
