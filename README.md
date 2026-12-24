@@ -152,8 +152,6 @@ Each `make` target is one stage of the pipeline, so CI and your laptop run the s
 
 Click **Use this template** on GitHub, delete `evals/comparisons/`, and replace the five domain pieces: the rules, `tools/` with their guards, `backend/`, the eval cases with `evals/expected_outcomes.yaml`, and the agent YAML. The harness, gate, CI, identity, approval and release carry over. The guide's [Make it yours](https://ds-mathias.github.io/wxo-claims-agent-guide/#yours) page gives the build order; start each feature from `docs/specs/TEMPLATE.md`.
 
-(Repo owner: turn on **Settings → General → Template repository** so the button appears.)
-
 ## Versions
 
 Tested with ADK 2.20 and evaluation framework 1.6.7 (December 2026). The install commands take the latest versions; pin these if something has changed.
