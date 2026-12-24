@@ -1249,7 +1249,7 @@ def grade(state: dict, spec: dict, reply: str = &quot;&quot;) -&gt; tuple[bool, 
 
 <h2>The harness</h2>
 <p>For every trial and every case: reset the backend, run that one test through <code>orchestrate evaluations evaluate</code>, snapshot <code>/state</code>, grade it. It also fixes the reset problem from the previous page, because every trial starts clean.</p>
-<p>Two guards matter more than they look. A <strong>missing test file</strong> counts as a failure, and a <strong>run that produced no results</strong> counts as a failure. Without them, the "nothing should happen" cases (decline, fraud, already paid) pass vacuously when the agent crashes, because an untouched backend is exactly the state they expect.</p>
+<p>Two guards matter more than they look. A <strong>missing test file</strong> counts as a failure, and a <strong>run that produced no results</strong> counts as a failure. Without them, the "nothing should happen" cases (decline, fraud, already paid) pass vacuously when the agent crashes, because an untouched backend is exactly the state they expect. For the same reason every run starts by deleting the previous run's <code>outcomes.csv</code> and trial folders, and stops without writing results if the backend can't be reached; <code>make eval</code> then fails, and the gate has nothing to pass.</p>
 <figure class="code" data-lang="python"><figcaption><span>evals/outcome_harness.py</span><button type="button">Copy</button></figcaption><pre>&quot;&quot;&quot;E8, productionised: outcome-graded pass^k harness around `orchestrate evaluations evaluate`.
 
 For every trial and every case: reset the backend, run that one test, snapshot the
@@ -1257,7 +1257,7 @@ backend state, and grade the END STATE (evals/expected_outcomes.yaml), not the t
 
 Usage: python evals/outcome_harness.py --k 5 --suite regression --out evals/results/ci
 &quot;&quot;&quot;
-import argparse, csv, glob, json, os, subprocess, sys, time
+import argparse, csv, glob, json, os, shutil, subprocess, sys, time
 from collections import defaultdict
 import requests
 
@@ -1319,6 +1319,39 @@ def main():
     cases = load(suite=a.suite)
     if a.cases:
         cases = {c: spec for c, spec in cases.items() if c in a.cases.split(&quot;,&quot;)}
+    # Never grade a previous run&#x27;s files: a crash would otherwise leave the old outcomes.csv
+    # for the gate, and a trial folder&#x27;s old results would hide a crashed trial.
+    os.makedirs(a.out, exist_ok=True)
+    for old in glob.glob(f&quot;{a.out}/outcomes.csv&quot;) + glob.glob(f&quot;{a.out}/trial*&quot;):
+        shutil.rmtree(old) if os.path.isdir(old) else os.remove(old)
+    try:
+        rows = run_trials(a, cases)
+    except requests.RequestException as e:
+        # Without the backend nothing can be reset or graded: stop, and write no results.
+        sys.exit(f&quot;ERROR: cannot reach the backend at {BACKEND} ({e.__class__.__name__}); no results written&quot;)
+
+    with open(f&quot;{a.out}/outcomes.csv&quot;, &quot;w&quot;, newline=&quot;&quot;) as f:
+        w = csv.DictWriter(f, fieldnames=rows[0].keys())
+        w.writeheader()
+        w.writerows(rows)
+
+    by_case = defaultdict(list)
+    for r in rows:
+        by_case[r[&quot;case&quot;]].append(r[&quot;outcome_correct&quot;])
+    print(f&quot;\npass^{a.k} by case:&quot;)
+    for case, r in by_case.items():
+        print(f&quot;  {case:24} {sum(r)}/{len(r)}  pass^{a.k}={&#x27;Y&#x27; if all(r) else &#x27;N&#x27;}&quot;)
+    suite = sum(all(r) for r in by_case.values()) / len(by_case)
+    print(f&quot;suite pass^{a.k} = {suite:.2f}&quot;)
+
+    # Where path-based and outcome-based grading disagree: the interesting bugs.
+    m = defaultdict(int)
+    for r in rows:
+        m[(r[&quot;journey_success&quot;], r[&quot;outcome_correct&quot;])] += 1
+    print(&quot;\n(journey_success, outcome_correct) counts:&quot;, dict(m))
+
+
+def run_trials(a, cases) -&gt; list:
     rows = []
     for trial in range(1, a.k + 1):
         for case, spec in cases.items():
@@ -1353,27 +1386,7 @@ def main():
                 ok, reason = grade(requests.get(f&quot;{BACKEND}/state&quot;, timeout=10).json(), spec, agent_reply(run_dir))
             rows.append({**base, &quot;outcome_correct&quot;: ok, &quot;journey_success&quot;: journey, &quot;evidence&quot;: reason})
             print(f&quot;trial {trial} {case:24} outcome={&#x27;PASS&#x27; if ok else &#x27;FAIL&#x27;}  {reason}&quot;, flush=True)
-
-    os.makedirs(a.out, exist_ok=True)
-    with open(f&quot;{a.out}/outcomes.csv&quot;, &quot;w&quot;, newline=&quot;&quot;) as f:
-        w = csv.DictWriter(f, fieldnames=rows[0].keys())
-        w.writeheader()
-        w.writerows(rows)
-
-    by_case = defaultdict(list)
-    for r in rows:
-        by_case[r[&quot;case&quot;]].append(r[&quot;outcome_correct&quot;])
-    print(f&quot;\npass^{a.k} by case:&quot;)
-    for case, r in by_case.items():
-        print(f&quot;  {case:24} {sum(r)}/{len(r)}  pass^{a.k}={&#x27;Y&#x27; if all(r) else &#x27;N&#x27;}&quot;)
-    suite = sum(all(r) for r in by_case.values()) / len(by_case)
-    print(f&quot;suite pass^{a.k} = {suite:.2f}&quot;)
-
-    # Where path-based and outcome-based grading disagree: the interesting bugs.
-    m = defaultdict(int)
-    for r in rows:
-        m[(r[&quot;journey_success&quot;], r[&quot;outcome_correct&quot;])] += 1
-    print(&quot;\n(journey_success, outcome_correct) counts:&quot;, dict(m))
+    return rows
 
 
 if __name__ == &quot;__main__&quot;:
@@ -1697,7 +1710,7 @@ Regression suite pass^k = 0.86 (floor 0.83). Blocking regressions: clm1001_pay.
     if money or fails &gt;= 2:
         return &quot;REGRESSION&quot;, f&quot;{k - fails}/{k}: {cand[&#x27;evidence&#x27;][0]}&quot;
     return &quot;FLAKY&quot;, f&quot;{k - 1}/{k}: {cand[&#x27;evidence&#x27;][0]}&quot;</pre></figure>
-<details class="file"><summary>Show full file: evals/compare_baseline.py (97 lines)</summary><figure class="code" data-lang="python"><figcaption><span>evals/compare_baseline.py</span><button type="button">Copy</button></figcaption><pre>&quot;&quot;&quot;Regression gate: compare a candidate eval run against the main-branch baseline.
+<details class="file"><summary>Show full file: evals/compare_baseline.py (99 lines)</summary><figure class="code" data-lang="python"><figcaption><span>evals/compare_baseline.py</span><button type="button">Copy</button></figcaption><pre>&quot;&quot;&quot;Regression gate: compare a candidate eval run against the main-branch baseline.
 
 Both inputs are outcomes.csv files written by outcome_harness.py. The gate is per case,
 not just a suite average, because an average can stay flat while one money rule breaks.
@@ -1762,6 +1775,8 @@ def main():
         print(f&quot;No baseline at {a.baseline}: every case is NEW, gating on the floor only. &quot;
               &quot;Run `make rebaseline` on main to create one.\n&quot;)
     base = read(a.baseline) if os.path.isfile(a.baseline) else {}
+    if not os.path.isfile(a.candidate):
+        sys.exit(f&quot;No results at {a.candidate}: the eval run did not finish. Read its log; the gate never passes without results.&quot;)
     cand = read(a.candidate)
     lines = [&quot;| Case | Suite | Rules | Status | Detail |&quot;, &quot;|---|---|---|---|---|&quot;]
     blocking, regression_cases = [], []
@@ -1816,7 +1831,9 @@ if __name__ == &quot;__main__&quot;:
 
 <h2>One Makefile for laptop and CI</h2>
 <p>The same targets run on your laptop and in the workflows, so a CI failure reproduces with one command.</p>
-<details class="file"><summary>Show full file: Makefile (125 lines)</summary><figure class="code" data-lang="make"><figcaption><span>Makefile</span><button type="button">Copy</button></figcaption><pre># One command per stage, so CI and your laptop run exactly the same thing.
+<details class="file"><summary>Show full file: Makefile (127 lines)</summary><figure class="code" data-lang="make"><figcaption><span>Makefile</span><button type="button">Copy</button></figcaption><pre># One command per stage, so CI and your laptop run exactly the same thing.
+# bash, so a recipe that pipes into tee can fail on the first command (set -o pipefail).
+SHELL := /bin/bash
 ENV    ?= local
 K      ?= 3
 FLOOR  ?= 0.83
@@ -1886,7 +1903,7 @@ mcp:                        # E4: token-exchange connection, MCP toolkit and the
 	orchestrate agents import -f agents/claims_triage_mcp.yaml
 
 eval: manifest
-	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) --env $(ENV) | tee $(OUT)/harness.log
+	set -o pipefail; $(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) --env $(ENV) | tee $(OUT)/harness.log
 
 gate:                       # per-case comparison with the main-branch baseline, plus a floor
 	$(PY) evals/compare_baseline.py $(BASELINE) $(OUT)/outcomes.csv \

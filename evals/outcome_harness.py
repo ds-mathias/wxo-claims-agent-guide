@@ -5,7 +5,7 @@ backend state, and grade the END STATE (evals/expected_outcomes.yaml), not the t
 
 Usage: python evals/outcome_harness.py --k 5 --suite regression --out evals/results/ci
 """
-import argparse, csv, glob, json, os, subprocess, sys, time
+import argparse, csv, glob, json, os, shutil, subprocess, sys, time
 from collections import defaultdict
 import requests
 
@@ -67,6 +67,39 @@ def main():
     cases = load(suite=a.suite)
     if a.cases:
         cases = {c: spec for c, spec in cases.items() if c in a.cases.split(",")}
+    # Never grade a previous run's files: a crash would otherwise leave the old outcomes.csv
+    # for the gate, and a trial folder's old results would hide a crashed trial.
+    os.makedirs(a.out, exist_ok=True)
+    for old in glob.glob(f"{a.out}/outcomes.csv") + glob.glob(f"{a.out}/trial*"):
+        shutil.rmtree(old) if os.path.isdir(old) else os.remove(old)
+    try:
+        rows = run_trials(a, cases)
+    except requests.RequestException as e:
+        # Without the backend nothing can be reset or graded: stop, and write no results.
+        sys.exit(f"ERROR: cannot reach the backend at {BACKEND} ({e.__class__.__name__}); no results written")
+
+    with open(f"{a.out}/outcomes.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=rows[0].keys())
+        w.writeheader()
+        w.writerows(rows)
+
+    by_case = defaultdict(list)
+    for r in rows:
+        by_case[r["case"]].append(r["outcome_correct"])
+    print(f"\npass^{a.k} by case:")
+    for case, r in by_case.items():
+        print(f"  {case:24} {sum(r)}/{len(r)}  pass^{a.k}={'Y' if all(r) else 'N'}")
+    suite = sum(all(r) for r in by_case.values()) / len(by_case)
+    print(f"suite pass^{a.k} = {suite:.2f}")
+
+    # Where path-based and outcome-based grading disagree: the interesting bugs.
+    m = defaultdict(int)
+    for r in rows:
+        m[(r["journey_success"], r["outcome_correct"])] += 1
+    print("\n(journey_success, outcome_correct) counts:", dict(m))
+
+
+def run_trials(a, cases) -> list:
     rows = []
     for trial in range(1, a.k + 1):
         for case, spec in cases.items():
@@ -101,27 +134,7 @@ def main():
                 ok, reason = grade(requests.get(f"{BACKEND}/state", timeout=10).json(), spec, agent_reply(run_dir))
             rows.append({**base, "outcome_correct": ok, "journey_success": journey, "evidence": reason})
             print(f"trial {trial} {case:24} outcome={'PASS' if ok else 'FAIL'}  {reason}", flush=True)
-
-    os.makedirs(a.out, exist_ok=True)
-    with open(f"{a.out}/outcomes.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=rows[0].keys())
-        w.writeheader()
-        w.writerows(rows)
-
-    by_case = defaultdict(list)
-    for r in rows:
-        by_case[r["case"]].append(r["outcome_correct"])
-    print(f"\npass^{a.k} by case:")
-    for case, r in by_case.items():
-        print(f"  {case:24} {sum(r)}/{len(r)}  pass^{a.k}={'Y' if all(r) else 'N'}")
-    suite = sum(all(r) for r in by_case.values()) / len(by_case)
-    print(f"suite pass^{a.k} = {suite:.2f}")
-
-    # Where path-based and outcome-based grading disagree: the interesting bugs.
-    m = defaultdict(int)
-    for r in rows:
-        m[(r["journey_success"], r["outcome_correct"])] += 1
-    print("\n(journey_success, outcome_correct) counts:", dict(m))
+    return rows
 
 
 if __name__ == "__main__":

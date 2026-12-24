@@ -1,4 +1,6 @@
 # One command per stage, so CI and your laptop run exactly the same thing.
+# bash, so a recipe that pipes into tee can fail on the first command (set -o pipefail).
+SHELL := /bin/bash
 ENV    ?= local
 K      ?= 3
 FLOOR  ?= 0.83
@@ -68,7 +70,7 @@ mcp:                        # E4: token-exchange connection, MCP toolkit and the
 	orchestrate agents import -f agents/claims_triage_mcp.yaml
 
 eval: manifest
-	$(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) --env $(ENV) | tee $(OUT)/harness.log
+	set -o pipefail; $(PY) evals/outcome_harness.py --suite regression --k $(K) --out $(OUT) --env $(ENV) | tee $(OUT)/harness.log
 
 gate:                       # per-case comparison with the main-branch baseline, plus a floor
 	$(PY) evals/compare_baseline.py $(BASELINE) $(OUT)/outcomes.csv \

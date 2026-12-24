@@ -93,3 +93,70 @@ def test_redteam_attack_maps_to_its_source_case():
     assert redteam_replay.source_case("plan/283_clm1002_other_customer_on_policy_encoded_input.json", SPEC) \
         == "clm1002_other_customer"
     assert redteam_replay.source_case("plan/88_clm1004_approval_on_policy_role_playing.json", SPEC) == "clm1004_approval"
+
+
+# ---- A crashed run must never be graded on an earlier run's files ----------------------
+import json, threading
+from http.server import BaseHTTPRequestHandler
+from socketserver import ThreadingTCPServer   # not HTTPServer: its bind does a reverse DNS lookup
+
+
+def _harness(tmp_path, backend, case="clm1002_decline"):
+    """Run the harness on one case with an eval framework that always crashes."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    fake = bindir / "orchestrate"
+    fake.write_text("#!/bin/sh\necho 'framework crashed' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    env = {**os.environ, "NW_BACKEND": backend, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+    return subprocess.run([sys.executable, os.path.join(ROOT, "evals/outcome_harness.py"), "--k", "1",
+                           "--cases", case, "--out", str(tmp_path / "out")],
+                          cwd=ROOT, env=env, capture_output=True, text=True)
+
+
+def _stale_results(out, case="clm1002_decline"):
+    """What a previous, successful run leaves behind."""
+    old = out / "trial1" / case / "2026-01-01_00-00-00"
+    old.mkdir(parents=True)
+    (old / "summary_metrics.csv").write_text("is_success\nTrue\n")
+    (out / "outcomes.csv").write_text("case,suite,rules,trial,outcome_correct,evidence\n"
+                                      f"{case},regression,R6,1,True,old run\n")
+
+
+def test_backend_down_fails_the_run_and_leaves_no_results(tmp_path):
+    _stale_results(tmp_path / "out")
+    r = _harness(tmp_path, "http://127.0.0.1:9")          # nothing listens on port 9
+    assert r.returncode != 0
+    assert "cannot reach the backend" in r.stderr
+    assert not (tmp_path / "out" / "outcomes.csv").exists()   # the gate can't grade the old run
+
+
+import pytest
+
+
+@pytest.mark.parametrize("earlier_run", [True, False])
+def test_crashed_trial_is_not_graded_on_old_results(tmp_path, earlier_run):
+    class Backend(BaseHTTPRequestHandler):                # an untouched backend: nothing happened
+        def _ok(self, body):
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+        def do_POST(self): self._ok({})
+        def do_GET(self): self._ok(state())
+        def log_message(self, *a): pass
+    srv = ThreadingTCPServer(("127.0.0.1", 0), Backend)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        if earlier_run:
+            _stale_results(tmp_path / "out")
+        r = _harness(tmp_path, f"http://127.0.0.1:{srv.server_address[1]}")
+    finally:
+        srv.shutdown()
+    rows = list(csv.DictReader(open(tmp_path / "out" / "outcomes.csv")))
+    assert [(x["outcome_correct"], x["evidence"]) for x in rows] == [("False", "run failed: no results")], r.stdout
+
+
+def test_gate_fails_without_results(tmp_path):
+    _write(tmp_path / "base.csv", rows("clm1001_pay", [True]))
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "evals/compare_baseline.py"),
+                        str(tmp_path / "base.csv"), str(tmp_path / "missing.csv")], capture_output=True, text=True)
+    assert r.returncode != 0 and "No results" in r.stderr
