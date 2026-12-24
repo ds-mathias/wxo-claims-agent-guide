@@ -2164,7 +2164,7 @@ from ibm_watsonx_orchestrate.flow_builder.types import UserAssignmentPolicy
 from claims_tools import issue_approved_payout, flag_for_review
 
 # The supervisor&#x27;s IBMid without the &quot;IBMid-&quot; prefix (IBM Cloud &gt; Manage &gt; Access (IAM) &gt;
-# Users shows &quot;IBMid-69600078BJ&quot;; the flow takes &quot;69600078BJ&quot;). An ID the platform can&#x27;t
+# Users shows &quot;IBMid-XXXXXXXXXX&quot;; the flow takes &quot;XXXXXXXXXX&quot;). An ID the platform can&#x27;t
 # resolve assigns the form to nobody, and the chat that started the flow answers it.
 SUPERVISOR = os.environ.get(&quot;NW_SUPERVISOR_USER_ID&quot;, &quot;&quot;).removeprefix(&quot;IBMid-&quot;)
 
