@@ -133,7 +133,7 @@ No tunnel is needed. The tools reach your laptop through the default `TOOL_BACKE
 | `agents/` | The shipped agent, and the same agent with decision letters, with supervisor approval, and with the MCP toolkit |
 | `tools/` | The agent's Python tools, which enforce the business rules: cover dates, payout amount, a £5,000 approval limit, fraud checks, own claims only and no double payment |
 | `controls/` | Guardrail plugins that check each message before and after the model sees it |
-| `backend/` | A mock claims system with `/reset` and `/state`, so each test starts clean and can check the result |
+| `backend/` | A fake claims system the agent's tools call. `/reset` restores the starting data before each test; `/state` shows what changed after it, so the grader can check what happened |
 | `evals/` | Test cases, the expected end state of each one, the harness, the gate, the baseline, red-team replay, judge calibration, and `comparisons/`: the measured comparisons behind the guide's design decisions (two RAG agents, three context set-ups), not part of the product |
 | `tests/` | Unit tests and a snapshot test of what the model sees of each tool. No model needed |
 | `sim/` | The simulator used by `make sim` |
@@ -161,5 +161,9 @@ Tested with ADK 2.20 and evaluation framework 1.6.7 (December 2026). The install
 ## The site
 
 `docs/` is the GitHub Pages site, built with `python site-src/build.py`. The code shown on the site is read from this repo at build time, and every quoted line range is recorded with a hash: if the code moves, `make unit` fails until the range is fixed and accepted with `python site-src/build.py --accept`.
+
+## Licence
+
+MIT: see [LICENSE](LICENSE). Use it as the starting point for your own project.
 
 Independent learning project. Not affiliated with or endorsed by IBM.

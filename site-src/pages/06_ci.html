@@ -75,6 +75,16 @@ meta: E10 · Makefile, agent-pr.yml, agent-nightly.yml, compare_baseline.py, sim
 <p>Nightly runs the expensive tiers on main. It matters even when nothing was committed: a hosted model can change behind the same name, and the only way to see drift is to keep asking the same questions.</p>
 {{code:.github/workflows/agent-nightly.yml|yaml|.github/workflows/agent-nightly.yml|hidden}}
 
+<h2>Where the backend runs in CI</h2>
+<p>Every eval trial has two clients of the backend: the agent's tools, which read claims and pay them, and the harness, which resets the data before the trial and reads <code>/state</code> after it. Both must reach the <strong>same</strong> backend, or the harness grades a different copy from the one the agent changed. Where the backend runs depends on where the agent runs:</p>
+<div class="table-wrap"><table>
+<tr><th>Job</th><th>Where the agent runs</th><th>Where the backend runs</th><th>How each client reaches it</th></tr>
+<tr><td>Tiers 1 and 2, <code>make sim</code></td><td>No agent, or the simulator</td><td>Inside the test process, or started by <code>make sim</code></td><td>In memory, or <code>localhost:8800</code></td></tr>
+<tr><td>Pull request and nightly, tier 3</td><td>Developer Edition on the self-hosted runner</td><td>Started by the workflow on the same runner</td><td>Tools: <code>host.docker.internal:8800</code>. Harness: <code>localhost:8800</code></td></tr>
+<tr><td>Release, on a SaaS tenant</td><td>IBM's cloud</td><td>A stable public URL, set as the repository variable <code>NW_TOOL_BACKEND</code></td><td>Both use that URL: <code>TOOL_BACKEND</code> for the tools, <code>NW_BACKEND</code> for the harness</td></tr>
+</table></div>
+<p>The tenant's tools cannot reach a CI runner, so a SaaS run needs the backend somewhere the internet can reach. A temporary tunnel is fine from a laptop but changes address on every restart, which makes it fragile in CI. Deploy the mock as a small container (IBM Code Engine or similar) behind an API key, because <code>/reset</code> wipes its data, or use the customer's staging system with fresh test records per trial. Eval jobs share the <code>agent-eval</code> concurrency group, so two runs never reset the same backend at once.</p>
+
 <div class="callout warn"><b class="t">Manual only in a public repo</b><p>Tier 3 needs a self-hosted runner. On a public repository, a pull request from anyone's fork could run code on that machine, and with no runner registered, scheduled jobs just queue. So in this repo all three agent workflows are <code>workflow_dispatch</code> only, with the usual triggers commented out. In a private repo with a runner, restore them.</p></div>
 
 <h2>Dry-run the whole loop, no model needed (simulated)</h2>
