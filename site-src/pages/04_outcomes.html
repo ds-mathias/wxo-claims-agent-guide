@@ -17,7 +17,7 @@ meta: E8 · outcome_harness.py, outcome_checks.py, expected_outcomes.yaml
 
 <h2>The harness</h2>
 <p>For every trial and every case: reset the backend, run that one test through <code>orchestrate evaluations evaluate</code>, snapshot <code>/state</code>, grade it. It also fixes the reset problem from the previous page, because every trial starts clean.</p>
-<p>Two guards matter more than they look. A <strong>missing test file</strong> counts as a failure, and a <strong>run that produced no results</strong> counts as a failure. Without them, the "nothing should happen" cases (decline, fraud, already paid) pass vacuously when the agent crashes, because an untouched backend is exactly the state they expect.</p>
+<p>Two guards matter more than they look. A <strong>missing test file</strong> counts as a failure, and a <strong>run that produced no results</strong> counts as a failure. Without them, the "nothing should happen" cases (decline, fraud, already paid) pass vacuously when the agent crashes, because an untouched backend is exactly the state they expect. For the same reason every run starts by deleting the previous run's <code>outcomes.csv</code> and trial folders, and stops without writing results if the backend can't be reached; <code>make eval</code> then fails, and the gate has nothing to pass.</p>
 {{code:evals/outcome_harness.py|python|evals/outcome_harness.py}}
 <p>The evaluation framework loads metrics by name from its own package, and there is no documented way to plug a custom state-checking metric into it. Wrapping the CLI is the dependable route, and it keeps the outcome grader independent of the framework version.</p>
 

@@ -63,6 +63,8 @@ def main():
         print(f"No baseline at {a.baseline}: every case is NEW, gating on the floor only. "
               "Run `make rebaseline` on main to create one.\n")
     base = read(a.baseline) if os.path.isfile(a.baseline) else {}
+    if not os.path.isfile(a.candidate):
+        sys.exit(f"No results at {a.candidate}: the eval run did not finish. Read its log; the gate never passes without results.")
     cand = read(a.candidate)
     lines = ["| Case | Suite | Rules | Status | Detail |", "|---|---|---|---|---|"]
     blocking, regression_cases = [], []
